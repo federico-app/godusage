@@ -109,7 +109,8 @@ final class ClaudeAccountMismatchTests: XCTestCase {
         }
 
         let first = await provider.refresh()
-        let second = await provider.refresh()
+        // A click on refresh skips the 15-minute floor, so the second read calls the API again.
+        let second = await ProviderRefreshContext.$isManual.withValue(true) { await provider.refresh() }
 
         XCTAssertTrue(hasSession(first))
         XCTAssertNil(first.warning)
