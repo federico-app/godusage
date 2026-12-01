@@ -31,12 +31,8 @@ enum ClaudeUsageMapper {
             throw ClaudeUsageError.invalidResponse
         }
 
-        var lines: [MetricLine] = []
-        appendUsageWindow(body["five_hour"], label: "Session", periodDurationMs: sessionPeriodMs, to: &lines)
-        appendUsageWindow(body["seven_day"], label: "Weekly", periodDurationMs: weeklyPeriodMs, to: &lines)
-        appendUsageWindow(body["seven_day_sonnet"], label: "Sonnet", periodDurationMs: weeklyPeriodMs, to: &lines)
-        appendScopedWeeklyLimit(body["limits"], modelName: "Fable", label: "Fable", to: &lines)
-        appendExtraUsage(body["extra_usage"], to: &lines)
+        // One rendering path: live reads and readings shared from other Macs both go through `lines()`.
+        let lines = ClaudeUsageReading(body: body).lines()
 
         return ClaudeMappedUsage(
             plan: formatPlan(subscriptionType: credentials.subscriptionType, rateLimitTier: credentials.rateLimitTier),
@@ -218,71 +214,6 @@ enum ClaudeUsageMapper {
             return base
         }
         return "\(base) \(tier[match])"
-    }
-
-    private static func appendUsageWindow(_ value: Any?, label: String, periodDurationMs: Int, to lines: inout [MetricLine]) {
-        guard let object = value as? [String: Any],
-              let used = ProviderParse.number(object["utilization"])
-        else {
-            return
-        }
-        lines.append(.progress(
-            label: label,
-            used: used,
-            limit: 100,
-            format: .percent,
-            resetsAt: resetDate(object["resets_at"]),
-            periodDurationMs: periodDurationMs
-        ))
-    }
-
-    /// A model-scoped weekly limit from the `limits` array — `kind: "weekly_scoped"` with
-    /// `scope.model.display_name` naming the model (e.g. "Fable"). Anthropic moved the per-model
-    /// weekly windows off the legacy top-level `seven_day_<model>` keys (which now come back null)
-    /// and into this array, so each scoped row is read by display name. `percent` is 0–100.
-    private static func appendScopedWeeklyLimit(_ limits: Any?, modelName: String, label: String, to lines: inout [MetricLine]) {
-        guard let array = limits as? [Any] else { return }
-        for entry in array {
-            guard let object = entry as? [String: Any],
-                  object["kind"] as? String == "weekly_scoped",
-                  let scope = object["scope"] as? [String: Any],
-                  let model = scope["model"] as? [String: Any],
-                  model["display_name"] as? String == modelName,
-                  let used = ProviderParse.number(object["percent"])
-            else { continue }
-            lines.append(.progress(
-                label: label,
-                used: used,
-                limit: 100,
-                format: .percent,
-                resetsAt: resetDate(object["resets_at"]),
-                periodDurationMs: weeklyPeriodMs
-            ))
-            return
-        }
-    }
-
-    private static func appendExtraUsage(_ value: Any?, to lines: inout [MetricLine]) {
-        guard let object = value as? [String: Any],
-              object["is_enabled"] as? Bool == true,
-              let usedCents = ProviderParse.number(object["used_credits"])
-        else {
-            return
-        }
-
-        let used = ProviderParse.centsToDollars(usedCents)
-        if let limitCents = ProviderParse.number(object["monthly_limit"]), limitCents > 0 {
-            lines.append(.progress(
-                label: "Extra usage spent",
-                used: used,
-                limit: ProviderParse.centsToDollars(limitCents),
-                format: .dollars
-            ))
-        } else if used > 0 {
-            // No monthly cap: an unbounded spend, carried raw so it formats through `MetricFormatter`
-            // (compact like the spend tiles, e.g. "$1.2K spent") instead of a baked full-currency string.
-            lines.append(.values(label: "Extra usage spent", values: [MetricValue(number: used, kind: .dollars)]))
-        }
     }
 
     static func resetDate(_ value: Any?) -> Date? {
