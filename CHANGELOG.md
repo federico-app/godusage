@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.4
+
+### Bug Fixes
+- This Week's Limit no longer shows more used today than in the whole week: a dip in the weekly share that a Mac took for a claimed reset and then dropped left today at 16% + 10% = 26% on a week at 16%. Each day now stays under the week's share, also for days already uploaded ([#170](https://github.com/federico-app/godusage/pull/170)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.3...v1.12.4](https://github.com/federico-app/godusage/compare/v1.12.3...v1.12.4)
+
+- [fb924ac](https://github.com/federico-app/godusage/commit/fb924acfc1863b6661d847e7560786b53b29c5bb) Keep a day's share of the weekly limit under the week's own share (#170) by @andreaAppload
+
 ## v1.12.3
 
 ### Bug Fixes

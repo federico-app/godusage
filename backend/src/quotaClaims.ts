@@ -232,6 +232,7 @@ export function mergeRows(
   }
   const used = Math.max(segments.reduce((sum, value, index) => (marked.has(index) ? sum : sum + value), 0), floor);
   if (marked.size > 0) rescaleDays(days, clusters, marked, base, used);
+  capDays(days, used);
   const plain = (claim: Cluster): Claim => ({ at: claim.at, after: claim.after, percent: claim.percent, day: claim.day, recorded: claim.recorded });
   const kept = clusters.filter((_, index) => !marked.has(index));
   return {
@@ -250,8 +251,7 @@ export function mergeRows(
  * which can hold readings from the stretch too, to before the drop's day) so the highest is the share
  * on the drop's day, above the stretch's start (`base`): their shares were read against the wrong
  * limit, and the provider's share after the drop already holds that use. Newest first, so each stretch
- * scales to a day already corrected. Then no day passes the window's use or a later day, so the days
- * only grow and add up to the provider's share.
+ * scales to a day already corrected. `capDays` then keeps every day under the window's use.
  */
 function rescaleDays(
   days: Map<string, number>, clusters: readonly Claim[], marked: ReadonlySet<number>, base: (index: number) => number, used: number,
@@ -269,8 +269,18 @@ function rescaleDays(
     const factor = peak <= start ? 0 : Math.max(0, target - start) / (peak - start);
     for (const [day, value] of earlier) days.set(day, Math.min(value, start + Math.max(0, value - start) * factor));
   }
+}
+
+/**
+ * Keeps the day readings under the window's use and each under the days after it, so the days only
+ * grow and add up to the share the provider reports. A Mac can send a day above the window's use: one
+ * that counted a drop as a claimed reset, then found it a glitch once the share came back, kept the day
+ * it read with the claim (16 + 10 = 26 on a week at 16), and its share before today would read as used
+ * today. The window's use counts every claim the Macs still report, so no real day is above it.
+ */
+function capDays(days: Map<string, number>, used: number): void {
   let ceiling = used;
-  for (const [day, value] of ordered().reverse()) {
+  for (const [day, value] of [...days.entries()].sort(([a], [b]) => (a < b ? 1 : -1))) {
     ceiling = Math.min(ceiling, value);
     days.set(day, ceiling);
   }
