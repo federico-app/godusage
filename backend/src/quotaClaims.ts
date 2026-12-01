@@ -11,7 +11,7 @@ export const SAME_CLAIM_SLACK_MS = 30 * 60_000;
  * Ends this close name the same window: ends are rounded to the hour, and Codex counts a reset from
  * the reading, so two Macs can name one window an hour apart.
  */
-const SAME_WINDOW_MS = HOUR_MS;
+export const SAME_WINDOW_MS = HOUR_MS;
 
 /**
  * A claimed limit reset as one Mac saw it (see the app's TeamQuotaLog). Claude keeps the window's
@@ -84,8 +84,10 @@ export interface MergedWindow {
   /** The raw `ends_at` of the rows merged here: readings name their window by one of them. */
   keys: Set<string>;
   rows: QuotaRow[];
-  /** The claimed resets in the window, oldest first. */
+  /** The claimed resets in the window, oldest first, without the ones the team marked as not a reset. */
   claims: Claim[];
+  /** Inferred claims the team marked as not a reset (see `withoutDismissed`), oldest first. */
+  dismissed: DismissedClaim[];
   /** The share used in each stretch between claims, the peak before each claim then the use since the last. */
   segments: number[];
   /** Used in all: the sum of the segments (at least what an app from before claims saw). */
@@ -206,14 +208,86 @@ export function mergeRows(rows: QuotaRow[]): Pick<MergedWindow, "claims" | "segm
 }
 
 /**
+ * An inferred claimed reset a team owner marked as not a reset (say, a plan switched down and back up
+ * between two readings, so the share used dropped though no reset was used). It names the claim by
+ * its account's window (`windowEndsAt`, within `SAME_WINDOW_MS`) and the claim's span when it was
+ * marked (`after` to `at`), which every Mac's copy of the claim overlaps. See claimDismissals.ts.
+ */
+export interface ClaimDismissal {
+  provider: string;
+  account: string;
+  windowEndsAt: number;
+  /** The claim's span when it was marked: the last reading before the drop, and the first after it. */
+  after: number;
+  at: number;
+}
+
+/** A claim's span, from the last reading before the drop (`after`) to the first after it (`at`). */
+export type ClaimSpan = Pick<Claim, "after" | "at">;
+
+/** A claim marked as not a reset, with the share used so far at it (every stretch before it counted). */
+export interface DismissedClaim extends Claim {
+  usedAt: number;
+}
+
+/**
+ * The inferred claim of `claims` that `span` names, or -1: the closest one whose span overlaps it with
+ * `SAME_CLAIM_SLACK_MS` to spare, as `mergeRows` matches two Macs' copies of a claim. The merged span
+ * only narrows as more Macs report the claim (the latest `after`, the earliest `at`), so it keeps
+ * overlapping the span a dismissal stored, however far its `at` moves. Recorded claims (GodUsage made
+ * them) never match.
+ */
+export function dismissedIndex(claims: readonly Claim[], span: ClaimSpan): number {
+  const distance = (claim: Claim) => Math.max(0, claim.after - span.at, span.after - claim.at);
+  let best = -1;
+  claims.forEach((claim, index) => {
+    if (claim.recorded || distance(claim) > SAME_CLAIM_SLACK_MS) return;
+    if (best < 0 || distance(claim) < distance(claims[best]!)) best = index;
+  });
+  return best;
+}
+
+/**
+ * The merged window as if the dismissed claims never happened: the stretch before each one simply
+ * continues, so its share adds to the next stretch's (16 then 5 becomes one stretch of 21) and it adds
+ * no limit. `used` (the sum of the stretches), the day readings and `correct` count the share used so
+ * far, which a claim doesn't change, so they stay as they are and nothing counts twice.
+ */
+export function withoutDismissed(
+  merged: ReturnType<typeof mergeRows>, dismissals: readonly ClaimSpan[],
+): ReturnType<typeof mergeRows> & { dismissed: DismissedClaim[] } {
+  const marked = new Set(dismissals.map((dismissal) => dismissedIndex(merged.claims, dismissal)).filter((index) => index >= 0));
+  if (marked.size === 0) return { ...merged, dismissed: [] };
+  const claims: Claim[] = [];
+  const segments: number[] = [];
+  let carried = 0;
+  merged.claims.forEach((claim, index) => {
+    carried += merged.segments[index]!;
+    if (marked.has(index)) return;
+    claims.push(claim);
+    segments.push(carried);
+    carried = 0;
+  });
+  segments.push(carried + merged.segments[merged.claims.length]!);
+  return {
+    ...merged, claims, segments, capacity: 100 * (claims.length + 1),
+    dismissed: merged.claims.flatMap((claim, index) =>
+      (marked.has(index) ? [{ ...claim, usedAt: merged.segments.slice(0, index + 1).reduce((sum, value) => sum + value, 0) }] : [])),
+  };
+}
+
+/**
  * The covered accounts' limit windows of `provider` (only weekly ones with `weekly`), merged across
  * Macs, each account's oldest first. Windows whose ends come within an hour are one window. A window
  * that starts well before an earlier one ends means that one reset early (Codex starts a new week when
  * a reset is claimed), so the earlier one ends where the new one starts, even when the Mac that read it
- * never saw the new one. Each window starts no earlier than the account's previous one ends.
+ * never saw the new one. Each window starts no earlier than the account's previous one ends. The
+ * claims the team marked as not a reset (`plan.dismissals`) are taken out (see `withoutDismissed`).
  */
 export function accountWindows(
-  rows: QuotaRow[], plan: { provider: string; covered: (userID: string) => boolean }, options: { weekly?: boolean } = {},
+  rows: QuotaRow[],
+  plan: { provider: string; covered: (userID: string) => boolean; dismissals?: readonly ClaimDismissal[] },
+  options: { weekly?: boolean } = {},
 ): Map<string, MergedWindow[]> {
   const groups = new Map<string, QuotaRow[]>();
   for (const row of rows) {
@@ -246,17 +320,21 @@ export function accountWindows(
     const windows = clusters.map((cluster): MergedWindow => {
       const latest = cluster.reduce((best, row) => (row.observed_at > best.observed_at ? row : best));
       const endsAt = effective.get(Date.parse(latest.ends_at))!;
+      const keys = new Set(cluster.map((row) => row.ends_at));
+      const dismissals = (plan.dismissals ?? []).filter((dismissal) =>
+        dismissal.provider === plan.provider && dismissal.account === latest.account_key
+        && [endsAt, ...[...keys].map(Date.parse)].some((end) => Math.abs(end - dismissal.windowEndsAt) <= SAME_WINDOW_MS));
       return {
         account: latest.account_key,
         // A copy a Mac ended early names no real start; the latest start any copy names is the window's.
         startsAt: Math.max(...cluster.map((row) => Date.parse(row.ends_at))) - periodMs,
         endsAt,
         periodMs,
-        keys: new Set(cluster.map((row) => row.ends_at)),
+        keys,
         rows: cluster,
         observedAt: Math.max(...cluster.map((row) => Date.parse(row.observed_at))),
         covered: cluster.some((row) => plan.covered(row.user_id)),
-        ...mergeRows(cluster),
+        ...withoutDismissed(mergeRows(cluster), dismissals),
       };
     });
     for (let index = 1; index < windows.length; index += 1) {
@@ -282,4 +360,17 @@ export function latestClaimBetween(window: MergedWindow, from: number, to: numbe
   window.claims.forEach((claim, at) => { if (claim.at >= from && claim.at <= to) index = at; });
   if (index < 0) return null;
   return { claim: window.claims[index]!, usedAt: window.segments.slice(0, index + 1).reduce((sum, value) => sum + value, 0) };
+}
+
+/**
+ * The share used so far that a reading before `time` (epoch ms) already saw: each claim (dismissed
+ * ones too) whose last reading before it (`after`) came before `time` had the stretches up to it used.
+ */
+export function usedBefore(window: Pick<MergedWindow, "claims" | "segments" | "dismissed">, time: number): number {
+  let seen = 0;
+  window.claims.forEach((claim, index) => {
+    if (claim.after < time) seen = Math.max(seen, window.segments.slice(0, index + 1).reduce((sum, value) => sum + value, 0));
+  });
+  for (const claim of window.dismissed) if (claim.after < time) seen = Math.max(seen, claim.usedAt);
+  return seen;
 }

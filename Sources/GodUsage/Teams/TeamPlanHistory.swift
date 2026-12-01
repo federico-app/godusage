@@ -103,6 +103,22 @@ struct TeamPlanBudget: Decodable, Hashable, Sendable {
         var perDevice: Bool
         /// The account's key, which an owner hides it from the plan by. Owners only; nil from older servers.
         var account: String?
+        /// The open week's claimed resets, oldest first, the ones marked as not a reset included. Nil
+        /// when none and from older servers.
+        var claims: [ClaimedReset]?
+    }
+
+    /// A claimed reset in an account's open week. An owner can mark one the Macs inferred from a drop
+    /// (`recorded` false) as not a reset, say after a plan switch no Mac saw, and count it again.
+    struct ClaimedReset: Decodable, Hashable, Sendable {
+        /// When it was claimed (ISO 8601): the server names it by this.
+        var at: String
+        /// The share seen used before it.
+        var percent: Double
+        /// GodUsage made it, so it was a real reset and can't be marked.
+        var recorded: Bool
+        /// The team's owners marked it as not a reset: it adds no limit.
+        var dismissed: Bool
     }
 
     /// The share of the weekly limit used today.
@@ -124,4 +140,25 @@ struct TeamPlanBudget: Decodable, Hashable, Sendable {
     /// Today's budget over working hours, for Live Pace. Nil from servers before it, and on days the
     /// server can't tell (no time zone sent).
     var pace: TeamPlanPace?
+}
+
+/// Names a claimed reset for the server: the account, its open week's end, and the claim's time.
+struct TeamPlanClaimRef: Hashable, Sendable {
+    var provider: String
+    var account: String
+    var windowEndsAt: String
+    var at: String
+
+    /// Nil without the account's key (members, older servers): only owners can mark a claim.
+    init?(provider: String, account: TeamPlanBudget.AccountWeek, claim: TeamPlanBudget.ClaimedReset) {
+        guard let key = account.account else { return nil }
+        self.init(provider: provider, account: key, windowEndsAt: account.resetsAt, at: claim.at)
+    }
+
+    init(provider: String, account: String, windowEndsAt: String, at: String) {
+        self.provider = provider
+        self.account = account
+        self.windowEndsAt = windowEndsAt
+        self.at = at
+    }
 }

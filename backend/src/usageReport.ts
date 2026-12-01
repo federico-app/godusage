@@ -1,6 +1,7 @@
 import type { Queryable } from "./db";
 import { cyclePeriods, termsOn } from "./planChanges";
 import { covers, currentCycle, cycleContaining, planDayValues, round2, withoutHidden, type PlanRow } from "./plans";
+import { teamClaimDismissals } from "./claimDismissals";
 import { teamQuotaWindows } from "./quota";
 import { accountDailyUse, dayShare, round1, type Plan } from "./quotaDaily";
 import { planHistory, type HistoryWeek } from "./quotaHistory";
@@ -75,9 +76,10 @@ export async function usageReport(
   // The weekly history looks back as the history route does; the cycles and the days may reach further.
   const earliest = [addDays(today, -(counts.days - 1)), addDays(today, -7 * counts.weeks), ...cycleSpans.map((spans) => spans[0]!.from)]
     .reduce((min, day) => (day < min ? day : min));
-  const [usage, quotaRows] = await Promise.all([
+  const [usage, quotaRows, dismissals] = await Promise.all([
     teamUsage(db, teamID, earliest, today, { models: false }),
     teamQuotaWindows(db, teamID, earliest),
+    teamClaimDismissals(db, teamID, now),
   ]);
   // Split value between every plan of a provider, weekly-limit or not, as `planReports` does.
   const allValues = planDayValues(plans, usage);
@@ -89,7 +91,7 @@ export async function usageReport(
       for (const [day, value] of values) if (day >= from && day <= to) sum += value;
       return sum;
     };
-    const quotaPlan: Plan = { provider: plan.provider, covered: (userID) => covers(plan, userID) };
+    const quotaPlan: Plan = { provider: plan.provider, covered: (userID) => covers(plan, userID), dismissals };
     const rows = withoutHidden(quotaRows, plan);
     const used = accountDailyUse(rows, quotaPlan);
     const share = (day: string) => dayShare(used, day);

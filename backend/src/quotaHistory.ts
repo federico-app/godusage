@@ -1,5 +1,5 @@
 import { ESTIMATE_GAP_MS, type QuotaRow } from "./quota";
-import { accountWindows, latestClaimBetween, shareOfCapacity, type MergedWindow } from "./quotaClaims";
+import { accountWindows, latestClaimBetween, shareOfCapacity, usedBefore, type MergedWindow } from "./quotaClaims";
 import { accountDailyUse, dayShare, round1, sessionsBetween, type Plan } from "./quotaDaily";
 import { zonedTime } from "./schedules";
 import { daysBetween } from "./stats";
@@ -100,6 +100,29 @@ export interface AccountWeek {
   perDevice: boolean;
   /** The account's key, for an owner to hide it from the plan. The route sends it to owners only. */
   account: string;
+  /**
+   * The open week's claimed resets, oldest first, those marked as not a reset included (`dismissed`), so
+   * an owner can mark an inferred one (`recorded` false) or count it again. Omitted when none.
+   */
+  claims?: AccountClaim[];
+}
+
+/** A claimed reset in an account's open week. `percent`: the share seen used before it. */
+export interface AccountClaim {
+  at: string;
+  percent: number;
+  recorded: boolean;
+  dismissed: boolean;
+}
+
+/** The window's claims for its account's entry, the dismissed ones included, oldest first. */
+function accountClaims(window: Window): AccountClaim[] {
+  return [
+    ...window.claims.map((claim) => ({ claim, dismissed: false })),
+    ...window.dismissed.map((claim) => ({ claim, dismissed: true })),
+  ]
+    .sort((a, b) => a.claim.at - b.claim.at)
+    .map(({ claim, dismissed }) => ({ at: new Date(claim.at).toISOString(), percent: round1(claim.percent), recorded: claim.recorded, dismissed }));
 }
 
 export type Window = MergedWindow;
@@ -201,14 +224,17 @@ export function planHistory(rows: QuotaRow[], plan: Plan, today: string, now: Da
  * An open window's use today, the share used before today (`before`), and the share left at the start
  * of today: the window's capacity (100, plus 100 per claimed reset so far) minus the last reading before
  * today. Without one, a window that started today or yesterday counts from 0 and an older one from its
- * current share. Readings count every stretch between claims, so they only grow and today is never
- * negative: a claim today counts the use before it and the use after it.
+ * current share. A claim (also one marked as not a reset) whose last reading before it came before
+ * `dayFrom`, the start of the viewer's today, shows its share was used before today too (see
+ * `usedBefore`). Readings count every stretch between claims, so they only grow and today is never
+ * negative: a claim today counts the use before it and the use after it, never the share before today.
  */
-export function todayUse(window: Window, today: string): { today: number; left: number; before: number } {
+export function todayUse(window: Window, today: string, dayFrom: number): { today: number; left: number; before: number } {
   const startDay = new Date(window.startsAt).toISOString().slice(0, 10);
   const current = Math.max(window.used, window.days.get(today) ?? 0);
   const earlier = [...window.days.entries()].filter(([day]) => day < today).map(([, percent]) => percent);
-  const before = Math.min(earlier.length > 0 ? Math.max(...earlier) : daysBetween(startDay, today) <= 1 ? 0 : current, current);
+  const fromDays = earlier.length > 0 ? Math.max(...earlier) : daysBetween(startDay, today) <= 1 ? 0 : current;
+  const before = Math.min(Math.max(fromDays, usedBefore(window, dayFrom)), current);
   return { today: current - before, left: Math.max(0, window.capacity - before), before };
 }
 
@@ -266,7 +292,7 @@ export function planBudget(
     return count;
   };
   const budgets = open.map((window) => {
-    const { today: used, left, before } = todayUse(window, today);
+    const { today: used, left, before } = todayUse(window, today, day.from);
     const claim = claimToday(window, day, now.getTime(), before);
     const affordable = claim === null ? left / workingLeft(window) : claim.usedBefore + claim.leftAfter / workingLeft(window);
     return { today: used, left, affordable };
@@ -296,6 +322,7 @@ export function planBudget(
         resetsAt: new Date(window.endsAt).toISOString(),
         perDevice: reads.some((row) => row.per_device),
         account: window.account,
+        ...(window.claims.length + window.dismissed.length === 0 ? {} : { claims: accountClaims(window) }),
         endsAt: window.endsAt,
       };
     })

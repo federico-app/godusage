@@ -388,4 +388,26 @@ final class TeamPlansStore {
             return false
         }
     }
+
+    /// Marks a claimed reset the Macs inferred from a drop as not a reset for the team (it then adds no
+    /// limit, and the use before and after it counts as one stretch), or counts it again. Owners only.
+    /// Returns whether the server accepted it.
+    @discardableResult
+    func setClaimDismissed(teamID: String, claim: TeamPlanClaimRef, dismissed: Bool) async -> Bool {
+        guard let token = teams.sessionToken else { return false }
+        do {
+            reportsByTeam[teamID] = try await api.setPlanClaimDismissed(
+                token: token, teamID: teamID, claim: claim, dismissed: dismissed, today: teams.localToday()
+            )
+            errorMessage = nil
+            await refreshPaces()
+            await reloadUsageReportIfLoaded(teamID: teamID)
+            return true
+        } catch {
+            AppLog.error(.teams, "\(dismissed ? "marking a claimed reset as not a reset" : "counting a claimed reset again") failed: \(error.localizedDescription)")
+            await load(teamID: teamID)
+            errorMessage = error.localizedDescription
+            return false
+        }
+    }
 }

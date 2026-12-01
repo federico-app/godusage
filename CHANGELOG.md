@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.2
+
+### Bug Fixes
+- Team owners can mark a claimed reset that GodUsage inferred from a drop in the weekly share, like a plan switch no Mac saw, as Not a Reset from the plan's accounts list: its use still counts, but it adds no extra limit, so the week reads 21% of 100% instead of 16% + 5% of 200%. Today's use no longer counts a share reached before today ([#166](https://github.com/federico-app/godusage/pull/166)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.1...v1.12.2](https://github.com/federico-app/godusage/compare/v1.12.1...v1.12.2)
+
+- [7fb497b](https://github.com/federico-app/godusage/commit/7fb497bd2c01ae170cc318ee04fd6977159b386a) Let owners mark an inferred claimed reset as Not a Reset (#166) by @andreaAppload
+
 ## v1.12.1
 
 ### Bug Fixes

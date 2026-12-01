@@ -219,6 +219,23 @@
         }
       }
     },
+    "%@ Reset Claimed %@ · %@ before" : {
+      "comment" : "A claimed limit reset: when, and the share used before it, e.g. ↻ Reset Claimed Mon 1 Dec at 10:20 · 16% before",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ Reset Claimed %2$@ · %3$@ before"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ Reset usato %2$@ · %3$@ prima"
+          }
+        }
+      }
+    },
     "%@ Usage Exhausted" : {
       "localizations" : {
         "it" : {
@@ -322,7 +339,7 @@
       }
     },
     "%@ at %@" : {
-      "comment" : "Deadline: <month day> at <time>, e.g. Feb 15 at 3:45 PM",
+      "comment" : "A day and a time, e.g. Mon 1 Dec at 10:20\nDeadline: <month day> at <time>, e.g. Feb 15 at 3:45 PM",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2581,6 +2598,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Una pagina di sola lettura che chiunque abbia il link può aprire, senza accedere."
+          }
+        }
+      }
+    },
+    "A reset GodUsage didn't claim was read from a drop in the share used. If the drop came from something else, like a plan switch, mark it as not a reset." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un reset non usato da GodUsage è stato dedotto da un calo della quota usata. Se il calo dipende da altro, come un cambio di piano, indica che non è un reset."
           }
         }
       }
@@ -7380,6 +7407,33 @@
         }
       }
     },
+    "Not a Reset" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è un reset"
+          }
+        }
+      }
+    },
+    "Not a reset · %@ · %@ before" : {
+      "comment" : "A drop in the share used that an owner marked as not a claimed reset: when, and the share used before it, e.g. Not a reset · Mon 1 Dec at 10:20 · 16% before",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Not a reset · %1$@ · %2$@ before"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non è un reset · %1$@ · %2$@ prima"
+          }
+        }
+      }
+    },
     "Not logged in to Kimi Code. Run `kimi`, then use `/login`." : {
       "localizations" : {
         "it" : {
@@ -11519,6 +11573,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sottoutilizzato"
+          }
+        }
+      }
+    },
+    "Undo" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Annulla"
           }
         }
       }

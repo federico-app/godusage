@@ -1,6 +1,6 @@
 import type { Queryable } from "./db";
 import { badRequest, isRecord } from "./http";
-import { accountWindows, parseClaims, shareOfCapacity, type QuotaClaim } from "./quotaClaims";
+import { accountWindows, parseClaims, shareOfCapacity, type ClaimDismissal, type QuotaClaim } from "./quotaClaims";
 import { isValidDay } from "./usagePayload";
 import { workingShare, type WorkingDays } from "./workingDays";
 
@@ -22,7 +22,7 @@ const FUTURE_DAYS = 40;
  */
 const OWNED_DAYS = { limit: 39, session: 31 } as const;
 /** How long a window that ended stays as history: 13 months, to compare a month with a year before. */
-const HISTORY_DAYS = 395;
+export const HISTORY_DAYS = 395;
 /** An open window is projected only once this share of it has passed; earlier the pace is noise. */
 const MIN_PROJECTION_SHARE = 0.2;
 /** A window last read more than this before its reset counts as estimated: its share is a lower bound. */
@@ -303,7 +303,7 @@ export async function teamQuotaWindows(db: Queryable, teamID: string, from: stri
  */
 export function planQuota(
   rows: QuotaRow[],
-  plan: { provider: string; covered: (userID: string) => boolean; cycleFrom: string; cycleCostUSD: number },
+  plan: { provider: string; covered: (userID: string) => boolean; dismissals?: readonly ClaimDismissal[]; cycleFrom: string; cycleCostUSD: number },
   now: Date,
   workingDays: WorkingDays,
 ): PlanQuota | null {
