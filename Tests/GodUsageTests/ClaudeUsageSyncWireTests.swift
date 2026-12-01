@@ -47,6 +47,7 @@ final class ClaudeUsageSyncWireTests: XCTestCase {
         XCTAssertEqual(sentReport["outcome"] as? String, "ok")
         XCTAssertTrue(sentReport["retryAfterSeconds"] is NSNull)
         XCTAssertNil(sentReport["madeAt"], "local bookkeeping never leaves the Mac")
+        XCTAssertEqual(sentReport["ageSeconds"] as? Int, 0, "sent right after the read")
         let sentReading = try XCTUnwrap(sentReport["reading"] as? [String: Any])
         XCTAssertEqual(sentReading["schema"] as? Int, 1)
         let window = try XCTUnwrap((sentReading["windows"] as? [[String: Any]])?.first)

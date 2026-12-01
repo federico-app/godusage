@@ -25,15 +25,17 @@ extension ClaudeProvider {
     /// on the usage endpoint. Runs only after a successful usage fetch, so the token is known-good and a
     /// failure here costs the row, never the bars, the warning, or the usage cooldown.
     ///
-    /// `checkNow` replaces the hourly gate while the team usage sync works: the server says when any Mac
-    /// of the account should ask (true), and otherwise the held answer is shown (false).
-    func resetGrantsLine(credentials: ClaudeOAuth, usageURL: URL, checkNow: Bool? = nil) async -> ResetGrantsRead {
+    /// While the team usage sync works, `serverAsks` says whether any Mac of the account should ask now
+    /// (false: show the held answer, a teammate's check is recent). The hourly gate still applies on top:
+    /// a check that failed or couldn't be shared never moves the server's check time, so without it the
+    /// server would ask on every fetch. A claim clears the held check, so the read after it still asks.
+    func resetGrantsLine(credentials: ClaudeOAuth, usageURL: URL, serverAsks: Bool? = nil) async -> ResetGrantsRead {
         let fingerprint = Self.credentialFingerprint(credentials)
         let now = now()
         let previous = resetGrantsCheck?.credentialFingerprint == fingerprint ? resetGrantsCheck : nil
         let held = ResetGrantsRead(line: previous?.status?.line(now: now))
-        let due = checkNow ?? (previous.map { now.timeIntervalSince($0.checkedAt) >= Self.resetGrantsCheckInterval } ?? true)
-        guard due else { return held }
+        let hourPassed = previous.map { now.timeIntervalSince($0.checkedAt) >= Self.resetGrantsCheckInterval } ?? true
+        guard serverAsks ?? true, hourPassed else { return held }
         let epoch = resetClaimEpoch
         do {
             let response = try await usageClient.fetchResetGrants(

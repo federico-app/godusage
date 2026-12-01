@@ -66,7 +66,10 @@ final class ClaudeProvider: ProviderRuntime {
     /// nil reads Anthropic directly (the CLI, tests).
     let usageSharing: ClaudeUsageSharing?
     /// A report the server never received, sent with the next sync.
-    var pendingSyncReport: (account: String, report: ClaudeUsageSyncReport)?
+    var pendingSyncReport: ClaudePendingSyncReport?
+    /// This Mac's clock minus the server's, from the last sync answer, so a report is fitted to the
+    /// server's idea of now.
+    var syncClockOffset: TimeInterval?
     /// Why the last sync attempt couldn't be used, so the warning is logged once per reason.
     var syncUnavailableReason: String?
     /// The next sync follows a reset claim.
@@ -439,7 +442,7 @@ final class ClaudeProvider: ProviderRuntime {
         let reading = try ClaudeUsageMapper.usageReading(response)
         var mapped = ClaudeUsageMapper.mappedUsage(reading, credentials: state.displayOAuth)
         let grants = await resetGrantsLine(
-            credentials: state.oauth, usageURL: usageURL, checkNow: liveRead.ticket?.checkGrants
+            credentials: state.oauth, usageURL: usageURL, serverAsks: liveRead.ticket?.checkGrants
         )
         if let line = grants.line {
             mapped.lines.append(line)

@@ -103,8 +103,11 @@ struct ClaudeUsageSyncReport: Encodable, Equatable, Sendable {
     var retryAfterSeconds: Int?
     /// When the call to Anthropic was made, so a report sent late can be aged or dropped. Not sent.
     var madeAt: Date
+    /// How long before sending Anthropic answered (0–600): 0 for a report sent right away, the time
+    /// waited for a pending one. The server dates the reading and any block from it.
+    var ageSeconds = 0
 
-    private enum CodingKeys: String, CodingKey { case outcome, reading, grants, retryAfterSeconds }
+    private enum CodingKeys: String, CodingKey { case outcome, reading, grants, retryAfterSeconds, ageSeconds }
 
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -112,6 +115,7 @@ struct ClaudeUsageSyncReport: Encodable, Equatable, Sendable {
         try container.encode(reading, forKey: .reading)
         try container.encode(grants, forKey: .grants)
         try container.encode(retryAfterSeconds, forKey: .retryAfterSeconds)
+        try container.encode(ageSeconds, forKey: .ageSeconds)
     }
 }
 

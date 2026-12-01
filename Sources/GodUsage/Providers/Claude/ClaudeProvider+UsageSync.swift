@@ -28,6 +28,14 @@ enum ClaudeLiveRead {
     }
 }
 
+/// A report that didn't reach the server, kept for the next sync of the same account. A reset claim
+/// since (`claimEpoch` no longer current) makes it pre-claim data, so it is dropped.
+struct ClaudePendingSyncReport {
+    var account: String
+    var report: ClaudeUsageSyncReport
+    var claimEpoch: Int
+}
+
 enum ClaudeLiveReadDecision {
     /// Show this without reading Anthropic.
     case serve(ClaudeMappedUsage)
@@ -45,31 +53,36 @@ extension ClaudeProvider {
     /// Decides whether to read Anthropic now. The local cooldown and 15-minute floor come first; a report
     /// still owed to the server goes past them so the server hears it.
     func decideLiveRead(state: ClaudeCredentialState) async -> ClaudeLiveReadDecision {
+        let account = TeamQuotaAccount.claude(state.expectedAccount)
+        dropStalePendingReport(account: account)
         let local = locallyServedUsage(state: state)
         if let local, pendingSyncReport == nil { return .serve(local) }
         let direct: ClaudeLiveReadDecision = local.map { .serve($0) } ?? .read(.direct)
         guard let sharing = usageSharing else { return direct }
-        guard let account = TeamQuotaAccount.claude(state.expectedAccount) else {
+        guard let account else {
             noteSyncUnavailable("the Claude login names no account")
             return direct
         }
         let intent: ClaudeUsageSyncIntent = syncAfterClaim ? .afterClaim : (ProviderRefreshContext.isManual ? .manual : .auto)
+        let sentPending = pendingSyncReport
+        let epoch = resetClaimEpoch
         let answer: ClaudeSyncAnswer
         do {
-            answer = try await sharing.sync(account: account, intent: intent, report: takePendingReport(for: account))
+            answer = try await sharing.sync(account: account, intent: intent, report: agedPendingReport())
         } catch {
             // A refused request most likely carried a report the server can't take: don't resend it.
-            if (error as? TeamsAPIError)?.kind == .invalidRequest { pendingSyncReport = nil }
+            if (error as? TeamsAPIError)?.kind == .invalidRequest { clearPendingReport(ifStill: sentPending) }
             noteSyncUnavailable(Self.syncFailureReason(error))
             return direct
         }
-        if pendingSyncReport?.account == account { pendingSyncReport = nil }
+        // Only the report sent: a concurrent refresh may have queued a newer one meanwhile.
+        clearPendingReport(ifStill: sentPending)
         if intent == .afterClaim { syncAfterClaim = false }
         if syncUnavailableReason != nil {
             AppLog.info(LogTag.plugin("claude"), "team usage sync available again")
             syncUnavailableReason = nil
         }
-        return await follow(answer, state: state, account: account, intent: intent, sharing: sharing, retried: false)
+        return await follow(answer, state: state, account: account, intent: intent, sharing: sharing, epoch: epoch, retried: false)
     }
 
     /// The local gates: an active cooldown serves the rate-limited snapshot, and a read under 15 minutes
@@ -94,10 +107,11 @@ extension ClaudeProvider {
         account: String,
         intent: ClaudeUsageSyncIntent,
         sharing: ClaudeUsageSharing,
+        epoch: Int,
         retried: Bool
     ) async -> ClaudeLiveReadDecision {
         let clock = ClaudeSyncClock(serverNow: answer.serverNow, localNow: now())
-        adoptShared(answer, clock: clock, adoptReading: true)
+        syncClockOffset = clock.offset
         let tag = LogTag.plugin("claude")
         let nothingYet = ClaudeMappedUsage(
             plan: ClaudeUsageMapper.formatPlan(
@@ -105,6 +119,13 @@ extension ClaudeProvider {
             ),
             lines: []
         )
+        // A claim landed while the answer was in flight: it describes the account before the claim, so
+        // none of it (meters, grants, a block) may replace what the claim reset. The post-claim refresh asks again.
+        guard resetClaimEpoch == epoch else {
+            AppLog.info(tag, "a reset claim landed during the team usage sync; ignoring its pre-claim answer")
+            return .serve(cachedUsage(credentials: state.displayOAuth) ?? nothingYet)
+        }
+        adoptShared(answer, clock: clock, adoptReading: true)
         switch answer.action {
         case .use:
             rateLimitedUntil = nil
@@ -137,7 +158,7 @@ extension ClaudeProvider {
             guard !Task.isCancelled else { return .serve(nothingYet) }
             do {
                 let again = try await sharing.sync(account: account, intent: intent, report: nil)
-                return await follow(again, state: state, account: account, intent: intent, sharing: sharing, retried: true)
+                return await follow(again, state: state, account: account, intent: intent, sharing: sharing, epoch: epoch, retried: true)
             } catch {
                 noteSyncUnavailable(Self.syncFailureReason(error))
                 return .serve(nothingYet)
@@ -182,8 +203,12 @@ extension ClaudeProvider {
             outcome: .rateLimited, reading: nil, grants: nil,
             retryAfterSeconds: retryAfterSeconds.map { min(max($0, 0), 86_400) }, madeAt: now()
         )
+        let epoch = resetClaimEpoch
         guard let answer = await send(report, ticket: ticket) else { return nil }
         let clock = ClaudeSyncClock(serverNow: answer.serverNow, localNow: now())
+        syncClockOffset = clock.offset
+        // A claim during the report reset the limits; its block (and grants) predate that.
+        guard resetClaimEpoch == epoch else { return nil }
         adoptShared(answer, clock: clock, adoptReading: false)
         return clock.local(answer.blockedUntil).flatMap { $0 > now() ? $0 : nil }
     }
@@ -193,13 +218,17 @@ extension ClaudeProvider {
         guard let ticket = liveRead.ticket else { return }
         let report = ClaudeUsageSyncReport(
             outcome: .ok,
-            reading: ClaudeUsageSyncReport.shareable(reading, now: now()),
-            grants: grants.checked ? ClaudeUsageSyncReport.shareable(grants.status, now: now()) : nil,
+            reading: ClaudeUsageSyncReport.shareable(reading, now: serverNow()),
+            grants: grants.checked ? ClaudeUsageSyncReport.shareable(grants.status, now: serverNow()) : nil,
             retryAfterSeconds: nil,
             madeAt: now()
         )
+        let epoch = resetClaimEpoch
         guard let answer = await send(report, ticket: ticket) else { return }
-        adoptShared(answer, clock: ClaudeSyncClock(serverNow: answer.serverNow, localNow: now()), adoptReading: false)
+        let clock = ClaudeSyncClock(serverNow: answer.serverNow, localNow: now())
+        syncClockOffset = clock.offset
+        guard resetClaimEpoch == epoch else { return }
+        adoptShared(answer, clock: clock, adoptReading: false)
     }
 
     /// A synced read that ended without a reading or a 429 (a network or server error, an expired or
@@ -221,26 +250,51 @@ extension ClaudeProvider {
                 AppLog.error(LogTag.plugin("claude"), "team usage sync refused the \(report.outcome.rawValue) report; dropping it: \(Self.syncFailureReason(error))")
             } else {
                 AppLog.warn(LogTag.plugin("claude"), "team usage sync report (\(report.outcome.rawValue)) not sent; sending it with the next sync: \(Self.syncFailureReason(error))")
-                pendingSyncReport = (ticket.account, report)
+                pendingSyncReport = ClaudePendingSyncReport(account: ticket.account, report: report, claimEpoch: resetClaimEpoch)
             }
             return nil
         }
     }
 
-    /// The pending report for this account, aged to now, or nil. A rate limit counts down the time
-    /// already waited; a reading must still pass the server's checks.
-    private func takePendingReport(for account: String) -> ClaudeUsageSyncReport? {
-        guard let pending = pendingSyncReport, pending.account == account else { return nil }
-        var report = pending.report
-        let age = now().timeIntervalSince(report.madeAt)
-        guard age <= Self.pendingSyncReportMaxAge else {
-            AppLog.info(LogTag.plugin("claude"), "dropping a team usage sync report from \(Int(age))s ago")
-            pendingSyncReport = nil
-            return nil
+    /// Drops a pending report that can't be sent any more: another account's (the login changed), one
+    /// from before a reset claim (pre-claim meters must not be shared as fresh), or one too old.
+    private func dropStalePendingReport(account: String?) {
+        guard let pending = pendingSyncReport else { return }
+        let age = now().timeIntervalSince(pending.report.madeAt)
+        let reason: String? = if pending.account != account {
+            "for another account"
+        } else if pending.claimEpoch != resetClaimEpoch {
+            "from before a reset claim"
+        } else if age > Self.pendingSyncReportMaxAge || age < 0 {
+            "from \(Int(age))s ago"
+        } else {
+            nil
         }
-        report.retryAfterSeconds = report.retryAfterSeconds.map { max(0, $0 - Int(age)) }
-        report.reading = report.reading.map { ClaudeUsageSyncReport.shareable($0, now: now()) }
+        guard let reason else { return }
+        AppLog.info(LogTag.plugin("claude"), "dropping a pending team usage sync report \(reason)")
+        pendingSyncReport = nil
+    }
+
+    /// The pending report as sent now: `ageSeconds` says how long ago Anthropic answered, so the server
+    /// dates the reading (and starts a block) then, and the reading is fitted again to the server's now.
+    private func agedPendingReport() -> ClaudeUsageSyncReport? {
+        guard var report = pendingSyncReport?.report else { return nil }
+        let age = now().timeIntervalSince(report.madeAt)
+        report.ageSeconds = min(Int(Self.pendingSyncReportMaxAge), max(0, Int(age.rounded())))
+        report.reading = report.reading.map { ClaudeUsageSyncReport.shareable($0, now: serverNow()) }
         return report
+    }
+
+    private func clearPendingReport(ifStill sent: ClaudePendingSyncReport?) {
+        guard let sent, let current = pendingSyncReport,
+              current.account == sent.account, current.report == sent.report
+        else { return }
+        pendingSyncReport = nil
+    }
+
+    /// The server's clock as last seen (this Mac's clock before any answer), for the server's limits.
+    private func serverNow() -> Date {
+        now().addingTimeInterval(-(syncClockOffset ?? 0))
     }
 
     /// Logs once per reason, so a Mac signed out of Teams doesn't repeat it every refresh.
