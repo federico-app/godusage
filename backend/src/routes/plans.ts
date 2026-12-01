@@ -14,6 +14,7 @@ import type { Env } from "../context";
 import type { Queryable } from "../db";
 import { cachedTeamResult } from "../teamCache";
 import { viewerToday } from "./challenges";
+import { DEFAULT_REPORT_CYCLES, DEFAULT_REPORT_DAYS, DEFAULT_REPORT_WEEKS, MAX_REPORT_CYCLES, MAX_REPORT_DAYS, usageReport } from "../usageReport";
 import { parseWorkingDays, storedWorkingDays, type WorkingDays } from "../workingDays";
 
 type Role = "owner" | "member";
@@ -242,6 +243,38 @@ export const getPlanHistory: Handler = async ({ request, env, url, params, deps 
   const now = deps.now();
   const today = viewerToday(url, now);
   const result = await cachedTeamResult(env.cache, now, params.teamID!, `plans|history|${today}|${weeks}`, 10 * 60_000, () => history(env.db, params.teamID!, today, now, weeks));
+  return json(result.value);
+};
+
+/** A whole-number query parameter from `min` to `max`, `fallback` when absent. */
+function countParam(url: URL, name: string, fallback: number, min: number, max: number): number {
+  const requested = url.searchParams.get(name);
+  const value = requested === null ? fallback : Number(requested);
+  if (!Number.isInteger(value) || value < min || value > max) throw badRequest(`${name} must be a whole number from ${min} to ${max}.`);
+  return value;
+}
+
+/**
+ * GET /v1/teams/:teamID/plans/usage-report?today=&days=&weeks=&cycles= — each weekly-limit plan's share
+ * of its weekly limit against its covered members' API value, per day, week, and cycle (see
+ * usageReport.ts), for any member.
+ */
+export const getPlanUsageReport: Handler = async ({ request, env, url, params, deps }) => {
+  const user = await requireUser(request, env.db);
+  const teamID = params.teamID!;
+  await membership(env.db, teamID, user.id);
+  const counts = {
+    days: countParam(url, "days", DEFAULT_REPORT_DAYS, 1, MAX_REPORT_DAYS),
+    weeks: countParam(url, "weeks", DEFAULT_REPORT_WEEKS, 1, MAX_HISTORY_WEEKS),
+    cycles: countParam(url, "cycles", DEFAULT_REPORT_CYCLES, 1, MAX_REPORT_CYCLES),
+  };
+  const now = deps.now();
+  const today = viewerToday(url, now);
+  const key = `plans|usage-report|${today}|${counts.days}|${counts.weeks}|${counts.cycles}`;
+  const result = await cachedTeamResult(env.cache, now, teamID, key, 10 * 60_000, async () => {
+    const [plans, workingDays] = await Promise.all([loadPlans(env.db, teamID), loadWorkingDays(env.db, teamID)]);
+    return { plans: await usageReport(env.db, teamID, plans, today, now, counts, workingDays), workingDays };
+  });
   return json(result.value);
 };
 
