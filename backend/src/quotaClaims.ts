@@ -86,8 +86,8 @@ export interface MergedWindow {
   rows: QuotaRow[];
   /** The claimed resets in the window, oldest first, without the ones the team marked as not a reset. */
   claims: Claim[];
-  /** Inferred claims the team marked as not a reset (see `withoutDismissed`), oldest first. */
-  dismissed: DismissedClaim[];
+  /** Inferred claims the team marked as not a reset (see `mergeRows`), oldest first. */
+  dismissed: Claim[];
   /** The share used in each stretch between claims, the peak before each claim then the use since the last. */
   segments: number[];
   /** Used in all: the sum of the segments (at least what an app from before claims saw). */
@@ -116,8 +116,18 @@ interface Cluster extends Claim {
  * inferred one spans the gap between two readings), each Mac's own share after its last claim goes
  * into the stretch its last reading falls in, and every stretch counts at the highest share any Mac saw
  * in it. Rows from apps before claims (`claims` null) know no claims: they only set a floor.
+ *
+ * A claim the team marked as not a reset (`dismissals`, see `dismissedIndex`) was a rescale or a
+ * glitch, not a reset: the share read before the drop was wrong (say, against a smaller plan's limit
+ * while the account switched plans), and the provider's share after it is the truth. So the stretch
+ * before it is discarded (its share leaves the window's use and every later reading), it adds no
+ * limit, and readings inside that stretch count as the share at the stretch's start. Day readings
+ * before the drop's day in that stretch are scaled down so none exceeds the share on the drop's day:
+ * the week's days then add up to what the provider says, and no later day shows negative growth.
  */
-export function mergeRows(rows: QuotaRow[]): Pick<MergedWindow, "claims" | "segments" | "used" | "capacity" | "days" | "correct"> {
+export function mergeRows(
+  rows: QuotaRow[], dismissals: readonly ClaimSpan[] = [],
+): Pick<MergedWindow, "claims" | "segments" | "used" | "capacity" | "days" | "correct" | "dismissed"> {
   // Whether the row's stretch since its last claim began before `claim`, which it didn't see: its share
   // may then be from before the claim. Without a start (no stretch_since), any claim it missed counts.
   const spans = (row: QuotaRow, claim: Cluster) => {
@@ -153,33 +163,53 @@ export function mergeRows(rows: QuotaRow[]): Pick<MergedWindow, "claims" | "segm
   }
   clusters.sort((a, b) => a.at - b.at);
 
+  // Claims marked as not a reset.
+  const marked = new Set(dismissals.map((dismissal) => dismissedIndex(clusters, dismissal)).filter((index) => index >= 0));
+  const lastMarked = Math.max(Number.NEGATIVE_INFINITY, ...[...marked].map((index) => clusters[index]!.at));
   const segments = Array.from({ length: clusters.length + 1 }, (_, index) => clusters[index]?.percent ?? 0);
   const stretch = (time: number) => clusters.filter((claim) => claim.at <= time).length;
   let floor = 0;
   for (const row of rows) {
     const observedAt = Date.parse(row.observed_at);
     if (row.claims === null) {
-      // An app from before claims reports the highest share it saw in the whole window.
+      // An app from before claims reports the highest share it saw in the whole window. After a claim
+      // it only sets a floor, and only once read after every dismissed drop: before one, its share may
+      // be the wrong one.
       if (clusters.length === 0 || observedAt < clusters[0]!.at) segments[0] = Math.max(segments[0]!, row.percent);
-      else floor = Math.max(floor, row.percent);
+      else if (observedAt >= lastMarked) floor = Math.max(floor, row.percent);
       continue;
     }
     const device = deviceKey(row);
     const known = clusters.reduce((last, claim, index) => (claim.members.has(device) ? index + 1 : last), 0);
     // A Mac whose stretch began before a claim it never saw may still hold the share from before that
-    // claim, so its share counts in the stretch where its own began (never twice).
-    const spanned = clusters.findIndex((claim, index) => index >= known && spans(row, claim));
+    // claim, so its share counts in the stretch where its own began (never twice). A dismissed drop it
+    // read past is no reset: its share after it is the provider's, in the stretch after the drop.
+    const spanned = clusters.findIndex((claim, index) =>
+      index >= known && spans(row, claim) && !(marked.has(index) && observedAt >= claim.at));
     const index = spanned >= 0 ? spanned : Math.max(stretch(observedAt), known);
     segments[index] = Math.max(segments[index]!, row.percent);
   }
 
+  // The share used at the start of the stretch each dismissed claim discards.
+  const base = (index: number) => segments.slice(0, index).reduce((sum, value, at) => (marked.has(at) ? sum : sum + value), 0);
   const aware = new Map(rows.filter((row) => row.claims !== null).map((row) => [deviceKey(row), row]));
   const missed = (claim: Cluster, device: string) => claim.percent - (claim.members.get(device) ?? 0);
   // Only a claim a Mac missed while it wasn't reading (its stretch began after it) is added to its readings.
   const adds = (claim: Cluster, device: string) => !spans(aware.get(device)!, claim);
   const correct = (device: string, at: number, value: number) => {
     if (!aware.has(device)) return value;
-    return clusters.reduce((total, claim) => (claim.at <= at && adds(claim, device) ? total + missed(claim, device) : total), value);
+    let total = value;
+    clusters.forEach((claim, index) => {
+      if (claim.at > at) return;
+      // A Mac that saw a dismissed drop counted its share from before it: that share was wrong.
+      if (marked.has(index)) total -= claim.members.get(device) ?? 0;
+      else if (adds(claim, device)) total += missed(claim, device);
+    });
+    for (const index of marked) {
+      const start = index === 0 ? Number.NEGATIVE_INFINITY : clusters[index - 1]!.at;
+      if (at > start && at < clusters[index]!.at) total = Math.min(total, base(index));
+    }
+    return Math.max(0, total);
   };
   const days = new Map<string, number>();
   for (const row of rows) {
@@ -187,24 +217,63 @@ export function mergeRows(rows: QuotaRow[]): Pick<MergedWindow, "claims" | "segm
     for (const reading of row.days ?? []) {
       let value = reading.percent;
       if (aware.has(device)) {
-        for (const claim of clusters) {
+        clusters.forEach((claim, index) => {
+          if (marked.has(index)) {
+            if (claim.members.has(device) && claim.day <= reading.day) value -= claim.members.get(device)!;
+            return;
+          }
           // A day's reading of a claim's own day may come from before it, unless the Mac saw the claim.
-          if (!adds(claim, device)) continue;
+          if (!adds(claim, device)) return;
           if (claim.day < reading.day || (claim.day === reading.day && claim.members.has(device))) value += missed(claim, device);
-        }
+        });
       }
-      days.set(reading.day, Math.max(days.get(reading.day) ?? 0, value));
+      days.set(reading.day, Math.max(days.get(reading.day) ?? 0, Math.max(0, value)));
     }
   }
-  const used = Math.max(segments.reduce((sum, value) => sum + value, 0), floor);
+  const used = Math.max(segments.reduce((sum, value, index) => (marked.has(index) ? sum : sum + value), 0), floor);
+  if (marked.size > 0) rescaleDays(days, clusters, marked, base, used);
+  const plain = (claim: Cluster): Claim => ({ at: claim.at, after: claim.after, percent: claim.percent, day: claim.day, recorded: claim.recorded });
+  const kept = clusters.filter((_, index) => !marked.has(index));
   return {
-    claims: clusters.map(({ members: _members, ...claim }) => claim),
-    segments,
+    claims: kept.map(plain),
+    segments: segments.filter((_, index) => !marked.has(index)),
     used,
-    capacity: 100 * (clusters.length + 1),
+    capacity: 100 * (kept.length + 1),
     days,
     correct,
+    dismissed: clusters.filter((_, index) => marked.has(index)).map(plain),
   };
+}
+
+/**
+ * Scales the day readings in each stretch a dismissed claim discards (from the previous claim's day,
+ * which can hold readings from the stretch too, to before the drop's day) so the highest is the share
+ * on the drop's day, above the stretch's start (`base`): their shares were read against the wrong
+ * limit, and the provider's share after the drop already holds that use. Newest first, so each stretch
+ * scales to a day already corrected. Then no day passes the window's use or a later day, so the days
+ * only grow and add up to the provider's share.
+ */
+function rescaleDays(
+  days: Map<string, number>, clusters: readonly Claim[], marked: ReadonlySet<number>, base: (index: number) => number, used: number,
+): void {
+  const ordered = () => [...days.entries()].sort(([a], [b]) => (a < b ? -1 : 1));
+  for (const index of [...marked].sort((a, b) => b - a)) {
+    const claim = clusters[index]!;
+    const previous = index === 0 ? "" : clusters[index - 1]!.day;
+    const earlier = ordered().filter(([day]) => day >= previous && day < claim.day);
+    if (earlier.length === 0) continue;
+    const target = ordered().find(([day]) => day >= claim.day)?.[1] ?? used;
+    const peak = Math.max(...earlier.map(([, value]) => value));
+    if (peak <= target) continue;
+    const start = Math.min(base(index), target);
+    const factor = peak <= start ? 0 : Math.max(0, target - start) / (peak - start);
+    for (const [day, value] of earlier) days.set(day, Math.min(value, start + Math.max(0, value - start) * factor));
+  }
+  let ceiling = used;
+  for (const [day, value] of ordered().reverse()) {
+    ceiling = Math.min(ceiling, value);
+    days.set(day, ceiling);
+  }
 }
 
 /**
@@ -225,11 +294,6 @@ export interface ClaimDismissal {
 /** A claim's span, from the last reading before the drop (`after`) to the first after it (`at`). */
 export type ClaimSpan = Pick<Claim, "after" | "at">;
 
-/** A claim marked as not a reset, with the share used so far at it (every stretch before it counted). */
-export interface DismissedClaim extends Claim {
-  usedAt: number;
-}
-
 /**
  * The inferred claim of `claims` that `span` names, or -1: the closest one whose span overlaps it with
  * `SAME_CLAIM_SLACK_MS` to spare, as `mergeRows` matches two Macs' copies of a claim. The merged span
@@ -248,41 +312,12 @@ export function dismissedIndex(claims: readonly Claim[], span: ClaimSpan): numbe
 }
 
 /**
- * The merged window as if the dismissed claims never happened: the stretch before each one simply
- * continues, so its share adds to the next stretch's (16 then 5 becomes one stretch of 21) and it adds
- * no limit. `used` (the sum of the stretches), the day readings and `correct` count the share used so
- * far, which a claim doesn't change, so they stay as they are and nothing counts twice.
- */
-export function withoutDismissed(
-  merged: ReturnType<typeof mergeRows>, dismissals: readonly ClaimSpan[],
-): ReturnType<typeof mergeRows> & { dismissed: DismissedClaim[] } {
-  const marked = new Set(dismissals.map((dismissal) => dismissedIndex(merged.claims, dismissal)).filter((index) => index >= 0));
-  if (marked.size === 0) return { ...merged, dismissed: [] };
-  const claims: Claim[] = [];
-  const segments: number[] = [];
-  let carried = 0;
-  merged.claims.forEach((claim, index) => {
-    carried += merged.segments[index]!;
-    if (marked.has(index)) return;
-    claims.push(claim);
-    segments.push(carried);
-    carried = 0;
-  });
-  segments.push(carried + merged.segments[merged.claims.length]!);
-  return {
-    ...merged, claims, segments, capacity: 100 * (claims.length + 1),
-    dismissed: merged.claims.flatMap((claim, index) =>
-      (marked.has(index) ? [{ ...claim, usedAt: merged.segments.slice(0, index + 1).reduce((sum, value) => sum + value, 0) }] : [])),
-  };
-}
-
-/**
  * The covered accounts' limit windows of `provider` (only weekly ones with `weekly`), merged across
  * Macs, each account's oldest first. Windows whose ends come within an hour are one window. A window
  * that starts well before an earlier one ends means that one reset early (Codex starts a new week when
  * a reset is claimed), so the earlier one ends where the new one starts, even when the Mac that read it
  * never saw the new one. Each window starts no earlier than the account's previous one ends. The
- * claims the team marked as not a reset (`plan.dismissals`) are taken out (see `withoutDismissed`).
+ * claims the team marked as not a reset (`plan.dismissals`) are taken out (see `mergeRows`).
  */
 export function accountWindows(
   rows: QuotaRow[],
@@ -334,7 +369,7 @@ export function accountWindows(
         rows: cluster,
         observedAt: Math.max(...cluster.map((row) => Date.parse(row.observed_at))),
         covered: cluster.some((row) => plan.covered(row.user_id)),
-        ...withoutDismissed(mergeRows(cluster), dismissals),
+        ...mergeRows(cluster, dismissals),
       };
     });
     for (let index = 1; index < windows.length; index += 1) {
@@ -363,14 +398,14 @@ export function latestClaimBetween(window: MergedWindow, from: number, to: numbe
 }
 
 /**
- * The share used so far that a reading before `time` (epoch ms) already saw: each claim (dismissed
- * ones too) whose last reading before it (`after`) came before `time` had the stretches up to it used.
+ * The share used so far that a reading before `time` (epoch ms) already saw: each claim whose last
+ * reading before it (`after`) came before `time` had the stretches up to it used. A claim marked as
+ * not a reset tells nothing: the share read before it was wrong.
  */
-export function usedBefore(window: Pick<MergedWindow, "claims" | "segments" | "dismissed">, time: number): number {
+export function usedBefore(window: Pick<MergedWindow, "claims" | "segments">, time: number): number {
   let seen = 0;
   window.claims.forEach((claim, index) => {
     if (claim.after < time) seen = Math.max(seen, window.segments.slice(0, index + 1).reduce((sum, value) => sum + value, 0));
   });
-  for (const claim of window.dismissed) if (claim.after < time) seen = Math.max(seen, claim.usedAt);
   return seen;
 }

@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.3
+
+### Bug Fixes
+- A claimed reset marked Not a Reset now discards the share read before the drop and follows the provider's share after it, instead of adding the two: a plan switched to Pro and back, whose readings were briefly against Pro's smaller limit, now shows 7% of 100% used this week and today instead of 23% ([#168](https://github.com/federico-app/godusage/pull/168)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.2...v1.12.3](https://github.com/federico-app/godusage/compare/v1.12.2...v1.12.3)
+
+- [39a46d3](https://github.com/federico-app/godusage/commit/39a46d381a0cd8810c4cb188ff1a0ebb7a4594d8) Discard the reading before a dismissed reset instead of adding it (#168) by @andreaAppload
+
 ## v1.12.2
 
 ### Bug Fixes
