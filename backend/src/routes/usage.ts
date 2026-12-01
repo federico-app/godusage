@@ -11,7 +11,7 @@ import { parseUsageUpload, type AccountExclusion, type UsageUpload } from "../us
 
 const DEVICE_ID_PATTERN = /^[A-Za-z0-9-]{8,64}$/;
 
-function requireDeviceID(value: string | undefined): string {
+export function requireDeviceID(value: string | undefined): string {
   if (!value || !DEVICE_ID_PATTERN.test(value)) throw badRequest("Invalid device id.");
   return value;
 }
@@ -179,14 +179,18 @@ export async function storeExclusions(tx: Queryable, userID: string, deviceID: s
   return removed + added;
 }
 
-/** DELETE /v1/devices/:deviceID — removes this Mac and its usage (the user stopped sharing on it). */
+/**
+ * DELETE /v1/devices/:deviceID — removes this Mac, its usage, and its Claude usage sync rows (the user
+ * signed out on it). 404 when the server has none of them.
+ */
 export const deleteDevice: Handler = async ({ request, env, params }) => {
   const user = await requireUser(request, env.db);
   const deviceID = requireDeviceID(params.deviceID);
   const removed = await env.db.transaction(async (tx) => {
     const count = await tx.run("DELETE FROM devices WHERE user_id = $1 AND id = $2", [user.id, deviceID]);
+    const synced = await tx.run("DELETE FROM claude_usage_sync WHERE user_id = $1 AND device_id = $2", [user.id, deviceID]);
     await syncAccountKeys(tx, user.id, "[]");
-    return count;
+    return count + synced;
   });
   if (removed === 0) throw notFound("Device not found.");
   // The Mac's usage leaves the boards at once (signing out of it is rare).
