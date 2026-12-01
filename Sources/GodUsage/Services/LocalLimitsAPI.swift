@@ -62,8 +62,8 @@ enum LocalLimitsAPI {
         init(snapshot: ProviderSnapshot, descriptors: [WidgetDescriptor], generatedAt: Date) {
             displayName = snapshot.displayName
             plan = snapshot.plan
-            fetchedAt = GodUsageISO8601.string(from: snapshot.refreshedAt)
-            let expiry = snapshot.refreshedAt.addingTimeInterval(RefreshSetting.interval)
+            fetchedAt = GodUsageISO8601.string(from: snapshot.quotaReadAt)
+            let expiry = snapshot.quotaReadAt.addingTimeInterval(RefreshSetting.interval)
             expiresAt = GodUsageISO8601.string(from: expiry)
             stale = generatedAt >= expiry
 

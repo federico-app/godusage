@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.12.1
+
+### Bug Fixes
+- Claude reads its live limits at most every 15 minutes on automatic refreshes and waits longer after repeated rate limits, so an account shared by several people no longer stays blocked by Anthropic for hours; clicking refresh still reads right away ([#162](https://github.com/federico-app/godusage/pull/162)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.0...v1.12.1](https://github.com/federico-app/godusage/compare/v1.12.0...v1.12.1)
+
+- [d83a16f](https://github.com/federico-app/godusage/commit/d83a16f21f9e7e602082b0b3383ac557b5719745) Read Claude usage every 15 minutes and stretch repeated 429 waits (#162) by @andreaAppload
+
 ## v1.12.0
 
 ### New Features

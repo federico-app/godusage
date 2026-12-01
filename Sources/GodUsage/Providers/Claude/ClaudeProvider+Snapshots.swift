@@ -84,7 +84,7 @@ extension ClaudeProvider {
         }
 
         MetricLine.appendNoDataIfNeeded(&mapped.lines)
-        return ProviderSnapshot.make(
+        var snapshot = ProviderSnapshot.make(
             provider: provider,
             plan: mapped.plan,
             lines: mapped.lines,
@@ -95,5 +95,8 @@ extension ClaudeProvider {
             warningIsConnectPrompt: warningIsConnectPrompt,
             loginRequired: loginRequired
         )
+        // Re-served meters keep the time they were read, for the Teams log and the local limits API.
+        snapshot.quotaObservedAt = mapped.fetchedAt
+        return snapshot
     }
 }

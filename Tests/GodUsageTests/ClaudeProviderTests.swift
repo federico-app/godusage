@@ -1311,8 +1311,10 @@ final class ClaudeProviderTests: XCTestCase {
         XCTAssertNil(first.warning)
         XCTAssertEqual(first.resolvedWarningAction, .refresh)
 
-        // 2) 429: still shows the cached Session bar plus the staleness note, not a bare "Status" badge —
-        // and the header warning flags the rate-limited state even when the note line isn't in the layout.
+        // 2) Past the 15-minute floor, a 429: still shows the cached Session bar plus the staleness note,
+        // not a bare "Status" badge — and the header warning flags the rate-limited state even when the
+        // note line isn't in the layout.
+        clock.set(t0.addingTimeInterval(15 * 60))
         let second = await provider.refresh()
         XCTAssertEqual(Self.progress(second.lines, "Session")?.used, 25)
         XCTAssertEqual(text(second.lines, "Note")?.contains("rate limited"), true)
@@ -1327,7 +1329,7 @@ final class ClaudeProviderTests: XCTestCase {
 
         // 3) Within the cooldown the live call is skipped entirely; the cached bar is still shown and the
         // warning persists.
-        clock.set(t0.addingTimeInterval(60))
+        clock.set(t0.addingTimeInterval(16 * 60))
         let third = await provider.refresh()
         XCTAssertEqual(Self.progress(third.lines, "Session")?.used, 25)
         XCTAssertEqual(third.warning?.hasPrefix("Updates blocked by Anthropic"), true)

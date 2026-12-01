@@ -61,7 +61,7 @@ struct TeamQuotaReading: Hashable, Sendable {
                 endsAt: resetsAt,
                 periodHours: max(1, Int((Double(periodMs) / 3_600_000).rounded())),
                 percent: max(0, used / limit * 100),
-                observedAt: snapshot.refreshedAt,
+                observedAt: snapshot.quotaReadAt,
                 kind: kind,
                 plan: snapshot.plan
             )
