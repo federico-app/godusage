@@ -86,6 +86,20 @@ describe("claimed resets in one window", () => {
 });
 
 describe("review fixes", () => {
+  it("never lets a day reading pass the window's use, so a week that reset today uses no more today than in all", () => {
+    // The week started today. Mac d2 read 16, a glitch of 10 it took for a claim (16 + 10 = 26 for
+    // today), then 16 again: it dropped the claim but kept the day.
+    const week = { ends_at: iso("2026-10-12T00:00:00Z"), observed_at: iso("2026-10-05T11:00:00Z") };
+    const rows = [
+      row({ ...week, percent: 16, days: days([["2026-10-05", 16]]) }),
+      row({ ...week, device_id: "d2", percent: 16, days: days([["2026-10-05", 26]]) }),
+    ];
+    expect(mergeRows(rows).days.get("2026-10-05")).toBe(16);
+    const budget = planBudget(rows, plan, "2026-10-05", NOW, WEEKDAYS)!;
+    expect(budget).toMatchObject({ todayPercent: 16, leftPercent: 100 });
+    expect(budget.perAccount[0]).toMatchObject({ percent: 16, todayPercent: 16 });
+  });
+
   it("doesn't count twice a Mac that read the share before a claim it never saw", () => {
     const merged = mergeRows([
       row({ percent: 40, claims: [claim("2026-10-05T10:00:00Z", 95)], days: days([["2026-10-05", 100], ["2026-10-06", 135]]) }),

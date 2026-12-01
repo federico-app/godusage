@@ -87,6 +87,9 @@ extension TeamQuotaLog.Window {
             if elapsed <= window, reading.percent >= last.percent - TeamQuotaLog.claimMinimumDrop {
                 claims.removeLast()
                 percent = max(last.percent, percent)
+                // The days read since counted the glitch as a claim (16 + 10 = 26 on a week at 16).
+                let ceiling = used
+                for index in days.indices { days[index].percent = min(days[index].percent, ceiling) }
                 AppLog.info(.teams, "a drop in \(provider)'s weekly share came back too fast to be use; not a claimed reset")
             }
         }
