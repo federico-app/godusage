@@ -21,7 +21,15 @@ export const FETCH_LEASE_MS = 120_000;
 export const FAILED_BACKOFF_MS = 60_000;
 /** A rate limit without Retry-After blocks for 5 minutes (stretched by repeated 429s). */
 export const DEFAULT_RETRY_AFTER_S = 300;
-export const MAX_BLOCK_MS = 6 * 3_600_000;
+/**
+ * One report's Retry-After counts up to an hour (Anthropic's longest seen), so one Mac can block its
+ * teammates for at most 2 hours (the 2× stretch) however long a wait it reports.
+ */
+export const MAX_RETRY_AFTER_S = 3600;
+/** A block lasts at least a minute, so a Retry-After of 0 doesn't send every peer to fetch at once. */
+export const MIN_BLOCK_MS = 60_000;
+/** How old a reported reading may say it is (the app retries a pending report for up to 10 minutes). */
+export const MAX_REPORT_AGE_S = 600;
 /** The reset-grant status is checked again once it is an hour old. */
 export const GRANTS_STALE_MS = 3_600_000;
 /** Rows no Mac updated for 8 days are deleted. */
@@ -62,6 +70,8 @@ export interface SyncReport {
   /** Undefined when the Mac didn't check grants; null when it did and the account isn't in the program. */
   grants: GrantStatus | null | undefined;
   retryAfterSeconds: number | null;
+  /** How long before the request the reading was taken (0 when not sent). */
+  ageSeconds: number;
 }
 
 export interface SyncRequest {
@@ -107,7 +117,11 @@ function parseReport(value: unknown, now: Date): SyncReport {
   if (retry !== undefined && retry !== null && !(typeof retry === "number" && Number.isFinite(retry) && retry >= 0 && retry <= 86_400)) {
     throw badRequest("report.retryAfterSeconds must be 0–86400 or null.");
   }
-  return { outcome, reading, grants, retryAfterSeconds: typeof retry === "number" ? retry : null };
+  const age = value.ageSeconds ?? 0;
+  if (!(typeof age === "number" && Number.isFinite(age) && age >= 0 && age <= MAX_REPORT_AGE_S)) {
+    throw badRequest(`report.ageSeconds must be 0–${MAX_REPORT_AGE_S}.`);
+  }
+  return { outcome, reading, grants, retryAfterSeconds: typeof retry === "number" ? retry : null, ageSeconds: age };
 }
 
 function parseReading(value: unknown, now: Date): UsageReading {
@@ -187,6 +201,8 @@ interface SyncRow {
   grants_checked_at: string | null;
   lease_until: string | null;
   blocked_until: string | null;
+  /** When the block was set; an ok reading clears only blocks set before it was taken. */
+  blocked_at: string | null;
   consecutive_429: number;
 }
 
@@ -209,7 +225,7 @@ export async function syncClaudeUsage(tx: Queryable, userID: string, request: Sy
   // Peers: the requester's own Macs and those of anyone sharing a team with them (membership alone
   // counts, whatever accounts they left out of the team). Other users' rows stay invisible.
   const peers = await tx.query<SyncRow>(
-    `SELECT user_id, device_id, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, consecutive_429
+    `SELECT user_id, device_id, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, blocked_at, consecutive_429
      FROM claude_usage_sync
      WHERE account_key = $1 AND (user_id = $2 OR user_id IN (
        SELECT o.user_id FROM team_members m JOIN team_members o ON o.team_id = m.team_id WHERE m.user_id = $2))`,
@@ -218,7 +234,7 @@ export async function syncClaudeUsage(tx: Queryable, userID: string, request: Sy
   const isOwn = (row: SyncRow) => row.user_id === userID && row.device_id === deviceID;
   let own = peers.find(isOwn);
   if (!own) {
-    own = { user_id: userID, device_id: deviceID, reading: null, observed_at: null, grants: null, grants_checked_at: null, lease_until: null, blocked_until: null, consecutive_429: 0 };
+    own = { user_id: userID, device_id: deviceID, reading: null, observed_at: null, grants: null, grants_checked_at: null, lease_until: null, blocked_until: null, blocked_at: null, consecutive_429: 0 };
     peers.push(own);
   }
 
@@ -228,24 +244,32 @@ export async function syncClaudeUsage(tx: Queryable, userID: string, request: Sy
       own.grants_checked_at = iso(t);
     }
     if (report.outcome === "ok") {
-      own.reading = report.reading;
-      own.observed_at = iso(t);
+      // A report the app retried late carries its age, so it neither poses as newer than it is nor
+      // clears a block another Mac's 429 set after the reading was taken.
+      const observed = t - report.ageSeconds * 1000;
+      if (own.observed_at === null || ms(own.observed_at) <= observed) {
+        own.reading = report.reading;
+        own.observed_at = iso(observed);
+      }
       own.lease_until = null;
-      for (const row of peers) {
+      const cleared = peers.filter((row) => row.blocked_at === null || ms(row.blocked_at) < observed);
+      for (const row of cleared) {
         row.blocked_until = null;
+        row.blocked_at = null;
         row.consecutive_429 = 0;
       }
       await tx.run(
-        `UPDATE claude_usage_sync SET blocked_until = NULL, consecutive_429 = 0
+        `UPDATE claude_usage_sync SET blocked_until = NULL, blocked_at = NULL, consecutive_429 = 0
          WHERE account_key = $1 AND (blocked_until IS NOT NULL OR consecutive_429 <> 0)
          AND (user_id, device_id) IN (SELECT r.user_id, r.device_id FROM jsonb_to_recordset($2::jsonb) AS r(user_id text, device_id text))`,
-        [account, JSON.stringify(peers.map((row) => ({ user_id: row.user_id, device_id: row.device_id })))],
+        [account, JSON.stringify(cleared.map((row) => ({ user_id: row.user_id, device_id: row.device_id })))],
       );
     } else if (report.outcome === "rateLimited") {
       const count = Math.max(...peers.map((row) => row.consecutive_429)) + 1;
       const stretch = Math.min(2, 1 + 0.5 * (count - 1));
-      const blockMs = Math.min(MAX_BLOCK_MS, (report.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_S) * 1000 * stretch);
-      own.blocked_until = iso(t + blockMs);
+      const retryAfter = Math.min(MAX_RETRY_AFTER_S, report.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_S);
+      own.blocked_until = iso(t + Math.max(MIN_BLOCK_MS, retryAfter * 1000 * stretch));
+      own.blocked_at = iso(t);
       own.consecutive_429 = count;
       own.lease_until = null;
     } else {
@@ -266,7 +290,9 @@ export async function syncClaudeUsage(tx: Queryable, userID: string, request: Sy
   const fresh =
     best !== null &&
     t - ms(best.observed_at) < FRESH_MS &&
-    !best.reading!.windows.some((window) => window.resetsAt !== null && ms(window.resetsAt) <= t);
+    // A window that resets between the reading and now makes it stale. One already past its reset when
+    // read (Anthropic can lag) doesn't, or every Mac would fetch until the next reading.
+    !best.reading!.windows.some((window) => window.resetsAt !== null && ms(window.resetsAt) > ms(best.observed_at) && ms(window.resetsAt) <= t);
 
   let action: SyncAction;
   let retryAt: number | null = null;
@@ -292,11 +318,11 @@ export async function syncClaudeUsage(tx: Queryable, userID: string, request: Sy
   }
 
   await tx.run(
-    `INSERT INTO claude_usage_sync (account_key, user_id, device_id, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, consecutive_429, updated_at)
-     VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8, $9, $10, $11)
+    `INSERT INTO claude_usage_sync (account_key, user_id, device_id, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, blocked_at, consecutive_429, updated_at)
+     VALUES ($1, $2, $3, $4::jsonb, $5, $6::jsonb, $7, $8, $9, $10, $11, $12)
      ON CONFLICT (account_key, user_id, device_id) DO UPDATE SET
        reading = excluded.reading, observed_at = excluded.observed_at, grants = excluded.grants, grants_checked_at = excluded.grants_checked_at,
-       lease_until = excluded.lease_until, blocked_until = excluded.blocked_until, consecutive_429 = excluded.consecutive_429, updated_at = excluded.updated_at`,
+       lease_until = excluded.lease_until, blocked_until = excluded.blocked_until, blocked_at = excluded.blocked_at, consecutive_429 = excluded.consecutive_429, updated_at = excluded.updated_at`,
     [
       account,
       userID,
@@ -308,6 +334,7 @@ export async function syncClaudeUsage(tx: Queryable, userID: string, request: Sy
       own.grants_checked_at,
       own.lease_until,
       own.blocked_until,
+      own.blocked_at,
       own.consecutive_429,
       iso(t),
     ],

@@ -3,8 +3,9 @@
 -- others reuse its reading. One row per account fingerprint per Mac: its latest reading and reset-grant
 -- status, the lease it holds while it fetches, and the block after Anthropic rate-limited the account.
 -- `grants` holds the reset-grant status, or JSON null for "checked, not in the program"; SQL NULL with a
--- NULL `grants_checked_at` means never checked. Rows not updated for 8 days are deleted on each write,
--- signing out of a Mac deletes its rows, and deleting the account cascades.
+-- NULL `grants_checked_at` means never checked. Rows not updated for 8 days are deleted on each write.
+-- `blocked_at` is when a 429 set the block: an ok reading clears only blocks set before it was taken.
+-- Signing out of a Mac deletes its rows, and deleting the account cascades.
 CREATE TABLE claude_usage_sync (
   account_key TEXT NOT NULL,
   user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -15,6 +16,7 @@ CREATE TABLE claude_usage_sync (
   grants_checked_at TEXT,
   lease_until TEXT,
   blocked_until TEXT,
+  blocked_at TEXT,
   consecutive_429 INTEGER NOT NULL DEFAULT 0,
   updated_at TEXT NOT NULL,
   PRIMARY KEY (account_key, user_id, device_id)

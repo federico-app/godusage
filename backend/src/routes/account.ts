@@ -137,7 +137,7 @@ export const exportMe: Handler = async ({ request, env, deps }) => {
       tx.query("SELECT team_id, days, start_minute, end_minute, break_start_minute, break_end_minute, updated_at FROM team_work_schedules WHERE user_id = $1 ORDER BY team_id", id),
       tx.query("SELECT device_id, provider, account_key, ends_at, observed_at, percent FROM quota_readings WHERE user_id = $1 ORDER BY observed_at", id),
       tx.query(
-        `SELECT device_id, account_key, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, consecutive_429, updated_at
+        `SELECT device_id, account_key, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, blocked_at, consecutive_429, updated_at
          FROM claude_usage_sync WHERE user_id = $1 ORDER BY device_id, account_key`,
         id,
       ),

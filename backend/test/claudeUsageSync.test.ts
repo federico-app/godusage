@@ -83,6 +83,8 @@ describe("Claude usage sync", () => {
     expect(await bad({ report: { ...ok(), grants: { checked: true, status: { ...grantStatus, grants: [{ id: "g".repeat(129), resets_left: 1, ends_at: null, clears: [] }] } } } })).toBe(400);
     expect(await bad({ report: { ...ok(), grants: { checked: true, status: { ...grantStatus, grants: [{ id: "g", resets_left: 1, clears: Array(9).fill("x") }] } } } })).toBe(400);
     expect(await bad({ report: { outcome: "rateLimited", retryAfterSeconds: 86_401 } })).toBe(400);
+    expect(await bad({ report: { ...ok(), ageSeconds: 601 } })).toBe(400);
+    expect(await bad({ report: { ...ok(), ageSeconds: -1 } })).toBe(400);
     expect(await bad({ padding: "x".repeat(17 * 1024) })).toBe(413);
     expect(await syncRows(mac.userID)).toEqual([]);
   });
@@ -146,6 +148,41 @@ describe("Claude usage sync", () => {
     expect((await sync(members[0]!.token, account, { deviceID: "mac-00000002", now: at(5 * MIN) })).body.action).toBe("fetch");
   });
 
+  it("keeps a reading fresh when a window was already past its reset when read", async () => {
+    const { owner, members } = await teamWith(["Bea"]);
+    const account = newAccount();
+    // Anthropic still reports a window that reset 30 minutes ago: that doesn't make every Mac fetch.
+    await sync(owner.token, account, { report: ok(-30 * MIN) });
+    expect((await sync(members[0]!.token, account, { deviceID: "mac-00000002", now: at(MIN) })).body.action).toBe("use");
+  });
+
+  it("blocks at least a minute and counts one report's Retry-After up to an hour", async () => {
+    const { owner, members } = await teamWith(["Bea"]);
+    const account = newAccount();
+    const zero = await sync(owner.token, account, { report: { outcome: "rateLimited", reading: null, grants: null, retryAfterSeconds: 0 } });
+    expect(zero.body).toMatchObject({ action: "wait", blockedUntil: iso(MIN) });
+    expect((await sync(members[0]!.token, account, { deviceID: "mac-00000002", now: at(30_000) })).body).toMatchObject({ action: "wait", retryAt: iso(MIN) });
+
+    const other = newAccount();
+    const day = await sync(owner.token, other, { report: { outcome: "rateLimited", reading: null, grants: null, retryAfterSeconds: 86_400 } });
+    expect(day.body.blockedUntil).toBe(iso(HOUR));
+  });
+
+  it("doesn't let a late ok report clear a newer block", async () => {
+    const { owner, members } = await teamWith(["Bea"]);
+    const account = newAccount();
+    const limited = { outcome: "rateLimited", reading: null, grants: null, retryAfterSeconds: 3600 };
+    await sync(members[0]!.token, account, { deviceID: "mac-00000002", report: limited, now: at(5 * MIN) });
+    // The owner's reading was taken 10 minutes ago, before Bea's 429: the block stays.
+    const late = await sync(owner.token, account, { report: { ...ok(), ageSeconds: 600 }, now: at(6 * MIN) });
+    expect(late.body).toMatchObject({ action: "wait", blockedUntil: iso(65 * MIN), observedAt: iso(-4 * MIN), reading: reading() });
+    expect((await sync(members[0]!.token, account, { deviceID: "mac-00000002", now: at(7 * MIN) })).body.action).toBe("wait");
+    // A reading taken after the 429 clears it.
+    const after = await sync(owner.token, account, { report: { ...ok(), ageSeconds: 60 }, now: at(8 * MIN) });
+    expect(after.body).toMatchObject({ action: "use", blockedUntil: null, observedAt: iso(7 * MIN) });
+    expect((await sync(members[0]!.token, account, { deviceID: "mac-00000002", now: at(9 * MIN) })).body.action).toBe("use");
+  });
+
   it("lets another Mac fetch once the lease runs out", async () => {
     const { owner, members } = await teamWith(["Bea"]);
     const account = newAccount();
@@ -174,8 +211,9 @@ describe("Claude usage sync", () => {
     expect(second.body.blockedUntil).toBe(iso(HOUR + 1.5 * HOUR));
     const third = await sync(owner.token, account, { report: limited(3600), now: at(2.5 * HOUR) });
     expect(third.body.blockedUntil).toBe(iso(2.5 * HOUR + 2 * HOUR));
+    // A report's Retry-After counts up to an hour, so the longest block is 2 hours.
     const capped = await sync(owner.token, account, { report: limited(86_400), now: at(4.5 * HOUR) });
-    expect(capped.body.blockedUntil).toBe(iso(4.5 * HOUR + 6 * HOUR));
+    expect(capped.body.blockedUntil).toBe(iso(4.5 * HOUR + 2 * HOUR));
     // Without Retry-After: 5 minutes, stretched.
     const defaulted = await sync(owner.token, account, { report: limited(null), now: at(11 * HOUR) });
     expect(defaulted.body.blockedUntil).toBe(iso(11 * HOUR + 2 * 300_000));
