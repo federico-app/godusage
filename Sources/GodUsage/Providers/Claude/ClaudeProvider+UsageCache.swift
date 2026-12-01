@@ -45,8 +45,10 @@ extension ClaudeProvider {
     }
 
     /// A reset claim changed the limits, so the last-good meters and any 429 cooldown are stale: the
-    /// post-claim refresh must fetch live usage instead of serving the pre-claim snapshot.
+    /// post-claim refresh must fetch live usage instead of serving the pre-claim snapshot. That refresh
+    /// tells the team usage sync it follows a claim, so it reads live and re-checks the grants.
     func forgetLiveUsageAfterResetClaim() {
+        syncAfterClaim = true
         lastGoodUsage = nil
         lastGoodUsageAt = nil
         rateLimitedUntil = nil

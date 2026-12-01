@@ -91,12 +91,16 @@ final class AppContainer {
         let accounts = ProviderAccountsStore()
         let accountAssembly = await ProviderAccountAssembly.make(accountsStore: accounts, waitsForLoginShell: true)
         self.accounts = accounts
+        // Claude cards share usage readings with teammates on the same account through the teams
+        // backend; bound to the Teams session once `TeamsStore` exists below.
+        let claudeUsageSync = ClaudeUsageSyncCoordinator()
         let providers = ProviderCatalog.make(
             claudeCards: accountAssembly.claudeCards,
             claudeDefaultDisplayName: accountAssembly.claudeDefaultDisplayName,
             defaultClaudeExtraLogRoots: accountAssembly.defaultClaudeExtraLogRoots,
             codexCards: accountAssembly.codexCards,
-            codexIdentityCache: accountAssembly.codexIdentityCache
+            codexIdentityCache: accountAssembly.codexIdentityCache,
+            claudeUsageSharing: claudeUsageSync
         )
         let registry = WidgetRegistry.from(providers)
         let apiKeyProviders = providers.compactMap { $0 as? any APIKeyManaging }
@@ -128,6 +132,10 @@ final class AppContainer {
             postNotification: { id, title, subtitle, body in
                 await AppNotifications.shared.post(idPrefix: id, title: title, subtitle: subtitle, body: body)
             }
+        )
+        claudeUsageSync.bind(
+            token: { [weak teams] in teams?.sessionToken },
+            deviceID: { [weak deviceIdentity] in deviceIdentity?.durableDeviceID }
         )
         dataStore.addLocalStateObserver { [weak teams] in teams?.scheduleUpload() }
         let teamsSocial = TeamsSocialStore(

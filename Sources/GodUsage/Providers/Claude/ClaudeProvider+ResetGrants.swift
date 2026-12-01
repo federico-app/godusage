@@ -12,18 +12,28 @@ struct ClaudeResetGrantsCheck {
 extension ClaudeProvider {
     static let resetGrantsCheckInterval: TimeInterval = 60 * 60
 
+    /// The Rate Limit Resets row and, when Anthropic was asked and answered, what it said (for the team
+    /// usage sync report; `checked` false otherwise).
+    struct ResetGrantsRead {
+        var line: MetricLine?
+        var checked = false
+        var status: ClaudeResetGrantStatus?
+    }
+
     /// The Rate Limit Resets row, asking Anthropic at most once an hour per login. Claude Code itself only
     /// asks occasionally, and sending the reset-grants variant on every refresh came with sustained 429s
     /// on the usage endpoint. Runs only after a successful usage fetch, so the token is known-good and a
     /// failure here costs the row, never the bars, the warning, or the usage cooldown.
-    func resetGrantsLine(credentials: ClaudeOAuth, usageURL: URL) async -> MetricLine? {
+    ///
+    /// `checkNow` replaces the hourly gate while the team usage sync works: the server says when any Mac
+    /// of the account should ask (true), and otherwise the held answer is shown (false).
+    func resetGrantsLine(credentials: ClaudeOAuth, usageURL: URL, checkNow: Bool? = nil) async -> ResetGrantsRead {
         let fingerprint = Self.credentialFingerprint(credentials)
         let now = now()
         let previous = resetGrantsCheck?.credentialFingerprint == fingerprint ? resetGrantsCheck : nil
-        let held = previous?.status?.line(now: now)
-        if let previous, now.timeIntervalSince(previous.checkedAt) < Self.resetGrantsCheckInterval {
-            return held
-        }
+        let held = ResetGrantsRead(line: previous?.status?.line(now: now))
+        let due = checkNow ?? (previous.map { now.timeIntervalSince($0.checkedAt) >= Self.resetGrantsCheckInterval } ?? true)
+        guard due else { return held }
         let epoch = resetClaimEpoch
         do {
             let response = try await usageClient.fetchResetGrants(
@@ -32,9 +42,9 @@ extension ClaudeProvider {
             let status = try ClaudeUsageMapper.mapResetGrantStatus(response)
             // A claim landed while this read was in flight: the answer predates it, so leave the cache
             // empty for the post-claim refresh to re-read.
-            guard resetClaimEpoch == epoch else { return status?.line(now: now) }
+            guard resetClaimEpoch == epoch else { return ResetGrantsRead(line: status?.line(now: now)) }
             resetGrantsCheck = ClaudeResetGrantsCheck(credentialFingerprint: fingerprint, checkedAt: now, status: status)
-            return status?.line(now: now)
+            return ResetGrantsRead(line: status?.line(now: now), checked: true, status: status)
         } catch {
             // A cancelled refresh is not a verdict on the endpoint; let the next refresh try again.
             guard !Task.isCancelled else { return held }

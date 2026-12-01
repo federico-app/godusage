@@ -66,6 +66,15 @@ protocol TeamsAPI: Sendable {
     func createPairingCode(token: String) async throws -> PairingCode
     func linkedDevices(token: String) async throws -> [LinkedDevice]
     func unlinkDevice(token: String, id: String) async throws
+    /// Asks whether to read Claude usage live for an account, reporting the last read (see `ClaudeUsageSync`).
+    func claudeUsageSync(token: String, body: ClaudeUsageSyncRequest) async throws -> ClaudeSyncAnswer
+}
+
+extension TeamsAPI {
+    /// Fakes that don't sync throw, so the Claude card reads Anthropic directly.
+    func claudeUsageSync(token: String, body: ClaudeUsageSyncRequest) async throws -> ClaudeSyncAnswer {
+        throw ClaudeUsageSyncError.unavailable("this teams API can't sync Claude usage")
+    }
 }
 
 /// The teams backend over HTTPS. Dev builds (`….dev` bundle id) talk to the dev server, which has
@@ -315,6 +324,14 @@ struct TeamsAPIClient: TeamsAPI {
         try await sendEmpty("DELETE", "/v1/me/linked-devices/\(escaped(id))", token: token)
     }
 
+    /// Readings carry ISO 8601 times, so this call uses the reading's own JSON coders.
+    func claudeUsageSync(token: String, body: ClaudeUsageSyncRequest) async throws -> ClaudeSyncAnswer {
+        try await send(
+            "POST", "/v1/claude-usage/sync", token: token, body: body,
+            encoder: ClaudeUsageReading.encoder, decoder: ClaudeUsageReading.decoder
+        )
+    }
+
     // MARK: - Transport
 
     private struct UserEnvelope: Decodable { var user: TeamsUser }
@@ -330,11 +347,12 @@ struct TeamsAPIClient: TeamsAPI {
     }
 
     private func send<Response: Decodable>(
-        _ method: String, _ path: String, token: String? = nil, body: (some Encodable)? = NoBody?.none
+        _ method: String, _ path: String, token: String? = nil, body: (some Encodable)? = NoBody?.none,
+        encoder: JSONEncoder = JSONEncoder(), decoder: JSONDecoder = JSONDecoder()
     ) async throws -> Response {
-        let response = try await perform(method, path, token: token, body: body)
+        let response = try await perform(method, path, token: token, body: body, encoder: encoder)
         do {
-            return try JSONDecoder().decode(Response.self, from: response.body)
+            return try decoder.decode(Response.self, from: response.body)
         } catch {
             AppLog.error(.teams, "\(method) \(pathWithoutQuery(path)) returned an unreadable response: \(error)")
             throw TeamsAPIError(kind: .server, message: String(localized: "The teams server sent a response GodUsage couldn’t read. Update GodUsage and try again."))
@@ -345,7 +363,9 @@ struct TeamsAPIClient: TeamsAPI {
         _ = try await perform(method, path, token: token, body: body)
     }
 
-    private func perform(_ method: String, _ path: String, token: String?, body: (some Encodable)?) async throws -> HTTPResponse {
+    private func perform(
+        _ method: String, _ path: String, token: String?, body: (some Encodable)?, encoder: JSONEncoder = JSONEncoder()
+    ) async throws -> HTTPResponse {
         guard let url = URL(string: path, relativeTo: baseURL) else {
             throw TeamsAPIError(kind: .invalidRequest, message: String(localized: "Invalid teams request."))
         }
@@ -354,7 +374,7 @@ struct TeamsAPIClient: TeamsAPI {
         var data: Data?
         if let body {
             headers["content-type"] = "application/json"
-            data = try JSONEncoder().encode(body)
+            data = try encoder.encode(body)
         }
 
         let response: HTTPResponse
