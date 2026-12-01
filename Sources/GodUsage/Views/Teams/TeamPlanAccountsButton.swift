@@ -3,7 +3,9 @@ import SwiftUI
 /// "N accounts" next to a plan in This Week's Limit. A click lists each account of the open week: who
 /// reads it, how much of its week it used, and when it resets. Plain text from servers before the list.
 /// Owners can hide an account from the plan (a member's own login beside the shared one) and show it
-/// again; a hidden account stays out of the plan's quota figures, its usage still counts.
+/// again; a hidden account stays out of the plan's quota figures, its usage still counts. Each account
+/// lists its claimed resets this week, and owners can mark one the Macs inferred from a drop as not a
+/// reset (say, after a plan switch no Mac saw), or undo that.
 struct TeamPlanAccountsButton: View {
     let teamID: String
     let plan: TeamPlanReport
@@ -11,9 +13,12 @@ struct TeamPlanAccountsButton: View {
 
     @State private var showsAccounts = false
 
-    /// More than one account, or one left beside accounts an owner hid (so they can be shown again).
-    static func isShown(budget: TeamPlanBudget, plan: TeamPlanReport) -> Bool {
+    /// More than one account, one left beside accounts an owner hid (so they can be shown again), or,
+    /// for an owner (`canEdit`), an account with a reset the Macs inferred this week (so they can mark it
+    /// as not a reset).
+    static func isShown(budget: TeamPlanBudget, plan: TeamPlanReport, canEdit: Bool) -> Bool {
         budget.accounts > 1 || !(plan.hiddenAccounts ?? []).isEmpty
+            || (canEdit && (budget.perAccount ?? []).contains { ($0.claims ?? []).contains { !$0.recorded } })
     }
 
     var body: some View {
@@ -61,6 +66,7 @@ private struct TeamPlanAccountsList: View {
             ForEach(Array(accounts.enumerated()), id: \.offset) { index, account in
                 // The last account left can't be hidden: the plan would have no week.
                 row(account, action: canEdit && accounts.count > 1 ? (LocalizedStringKey("Hide"), true) : nil)
+                ForEach(account.claims ?? [], id: \.at) { claim in claimRow(claim, of: account) }
                 if index == 0, accounts.count > 1 {
                     Text("Resets first, so it sets the week.").font(.caption2).foregroundStyle(.tertiary)
                 }
@@ -90,6 +96,12 @@ private struct TeamPlanAccountsList: View {
                 Text("Hide an account that isn't this plan's, like someone's own login.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
+            }
+            if canEdit, accounts.contains(where: { ($0.claims ?? []).contains { !$0.recorded } }) {
+                Text("A reset GodUsage didn't claim was read from a drop in the share used. If the drop came from something else, like a plan switch, mark it as not a reset.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if failed {
                 Text(store.errorMessage ?? String(localized: "Couldn't change the plan's accounts. Try again.")).font(.caption2).foregroundStyle(Theme.notice)
@@ -124,6 +136,41 @@ private struct TeamPlanAccountsList: View {
         }
     }
 
+    /// "↻ Reset Claimed Mon 1 Dec at 10:20 · 16% before", with Not a Reset (or Undo) for owners when
+    /// the Macs inferred it.
+    private func claimRow(_ claim: TeamPlanBudget.ClaimedReset, of account: TeamPlanBudget.AccountWeek) -> some View {
+        let ref = TeamPlanClaimRef(provider: plan.provider, account: account, claim: claim)
+        let busyKey = "claim|\(account.account ?? "")|\(claim.at)"
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(TeamPlanAccountsButton.claimLine(claim))
+                .font(.caption2.monospacedDigit())
+                .foregroundStyle(claim.dismissed ? .tertiary : .secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if canEdit, !claim.recorded, let ref {
+                if busy == busyKey {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Button(claim.dismissed ? LocalizedStringKey("Undo") : LocalizedStringKey("Not a Reset")) {
+                        setDismissed(ref, dismissed: !claim.dismissed, busyKey: busyKey)
+                    }
+                    .controlSize(.small)
+                    .disabled(busy != nil)
+                }
+            }
+        }
+        .padding(.leading, 8)
+    }
+
+    private func setDismissed(_ ref: TeamPlanClaimRef, dismissed: Bool, busyKey: String) {
+        busy = busyKey
+        failed = false
+        Task {
+            failed = !(await store.setClaimDismissed(teamID: teamID, claim: ref, dismissed: dismissed))
+            busy = nil
+        }
+    }
+
     private func show(_ keys: [String]) { set(keys, hidden: false) }
 
     private func set(_ keys: [String], hidden: Bool) {
@@ -146,6 +193,20 @@ extension TeamPlanAccountsButton {
     /// "You and Matteo Scoccia", or "Matteo Scoccia, Anna, and Luca".
     static func readBy(_ people: [String]) -> String {
         people.isEmpty ? String(localized: "Nobody") : AppLocale.list(people)
+    }
+
+    /// "↻ Reset Claimed Mon 1 Dec at 10:20 · 16% before", or "Not a reset · Mon 1 Dec at 10:20 · 16%
+    /// before" once an owner marked it.
+    static func claimLine(_ claim: TeamPlanBudget.ClaimedReset, locale: Locale = AppLocale.current) -> String {
+        let when = GodUsageISO8601.date(from: claim.at).map { date in
+            let day = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale))
+            return String(localized: "\(day) at \(LivePaceFormat.time(date))", comment: "A day and a time, e.g. Mon 1 Dec at 10:20")
+        } ?? claim.at
+        let before = ResetCapacityFormat.short(claim.percent, locale)
+        if claim.dismissed {
+            return String(localized: "Not a reset · \(when) · \(before) before", comment: "A drop in the share used that an owner marked as not a claimed reset: when, and the share used before it, e.g. Not a reset · Mon 1 Dec at 10:20 · 16% before")
+        }
+        return String(localized: "\(ResetCapacityFormat.mark) Reset Claimed \(when) · \(before) before", comment: "A claimed limit reset: when, and the share used before it, e.g. ↻ Reset Claimed Mon 1 Dec at 10:20 · 16% before")
     }
 
     /// "42.0% of the week · 6.0% today · resets Thu 09:00".

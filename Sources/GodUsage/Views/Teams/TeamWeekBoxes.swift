@@ -20,6 +20,7 @@ enum WeekLimitColors {
 /// The dot, the plan's name (wrapping, never cut), its account count on a line of its own, and the
 /// figure on the right.
 struct TeamPlanTitle<Trailing: View>: View {
+    @Environment(AppContainer.self) private var container
     let teamID: String
     let plan: TeamPlanReport
     let budget: TeamPlanBudget
@@ -30,7 +31,7 @@ struct TeamPlanTitle<Trailing: View>: View {
             Circle().fill(TotalSpendPalette.color(for: plan.provider)).frame(width: 7, height: 7).padding(.top, 4)
             VStack(alignment: .leading, spacing: 1) {
                 Text(plan.name).font(.caption.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
-                if TeamPlanAccountsButton.isShown(budget: budget, plan: plan) {
+                if TeamPlanAccountsButton.isShown(budget: budget, plan: plan, canEdit: container.teamPlans.report(teamID: teamID)?.canEdit ?? false) {
                     TeamPlanAccountsButton(teamID: teamID, plan: plan, budget: budget)
                 }
                 if let week = budget.week {

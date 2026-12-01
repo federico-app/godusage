@@ -1,5 +1,5 @@
 import type { QuotaRow } from "./quota";
-import { accountWindows } from "./quotaClaims";
+import { accountWindows, type ClaimDismissal } from "./quotaClaims";
 import { daysBetween } from "./stats";
 import { addDays } from "./usagePayload";
 import { isWorkingDay, type WorkingDays } from "./workingDays";
@@ -45,6 +45,8 @@ export interface PlanSessions {
 export interface Plan {
   provider: string;
   covered: (userID: string) => boolean;
+  /** The team's claimed resets marked as not a reset, left out wherever windows merge (see `accountWindows`). */
+  dismissals?: readonly ClaimDismissal[];
 }
 
 export const round1 = (value: number) => Math.round(value * 10) / 10;

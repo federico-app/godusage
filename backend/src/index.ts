@@ -20,7 +20,7 @@ import {
 import { deleteDevice, listDevices, putDeviceUsage } from "./routes/usage";
 import { createChallenge, deleteChallenge, listChallenges } from "./routes/challenges";
 import { addReaction, removeReaction } from "./routes/social";
-import { getPlanHistory, getPlans, getPlanUsageReport, putPlans, putHiddenAccount } from "./routes/plans";
+import { getPlanHistory, getPlans, getPlanUsageReport, putClaimDismissal, putPlans, putHiddenAccount } from "./routes/plans";
 import { getSchedules, putSchedule } from "./routes/schedules";
 import { getMyUsage } from "./routes/myUsage";
 import { createPairingCode, exchangePairingCode, listLinkedDevices, unlinkDevice } from "./routes/pairing";
@@ -80,6 +80,7 @@ const ROUTES: Route[] = [
   route("GET", "/v1/teams/:teamID/plans/usage-report", getPlanUsageReport),
   route("PUT", "/v1/teams/:teamID/plans", putPlans),
   route("PUT", "/v1/teams/:teamID/plans/:planID/hidden-accounts", putHiddenAccount),
+  route("PUT", "/v1/teams/:teamID/plans/claim-dismissals", putClaimDismissal),
   route("GET", "/v1/teams/:teamID/schedules", getSchedules),
   route("PUT", "/v1/teams/:teamID/members/:userID/schedule", putSchedule),
   route("GET", "/v1/invites/:code", getInvite),

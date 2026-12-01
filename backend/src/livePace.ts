@@ -114,7 +114,7 @@ function accountRate(window: Window, readings: QuotaReading[], intervals: Interv
 
 /** Today's use over time across `open` accounts (see `PlanPace.today`). */
 function todaySeries(open: Window[], readings: QuotaReading[], today: string, day: Interval, now: number): PlanPace["today"] {
-  const before = new Map(open.map((window) => [window.account, todayUse(window, today).before]));
+  const before = new Map(open.map((window) => [window.account, todayUse(window, today, day.from).before]));
   const latest = new Map(open.map((window) => [window.account, 0]));
   const points: PlanPace["today"] = [];
   const timeline = open
@@ -148,7 +148,7 @@ export function planPace(rows: QuotaRow[], plan: Plan, today: string, now: Date,
   const intervals = unionHours(people, context, day.from, latestReset);
 
   const paces = open.map((window) => {
-    const { today: used, left, before } = todayUse(window, today);
+    const { today: used, left, before } = todayUse(window, today, day.from);
     // A reset claimed today restarts the budget at the claim: the use before it is spent, and what's
     // left after it is spread over the working hours from then to the reset.
     const claim = claimToday(window, day, time, before);

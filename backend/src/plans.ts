@@ -5,6 +5,7 @@ import {
   type PriceHistory, type Terms, type WireChange,
 } from "./planChanges";
 import { planMismatches, type Detection, type Mismatch } from "./planDetection";
+import { teamClaimDismissals } from "./claimDismissals";
 import { planQuota, teamQuotaWindows, UNDERUSED_PERCENT, type PlanQuota } from "./quota";
 import { perDeviceAccounts, planDaily, planSessions, type PlanDaily, type PlanSessions } from "./quotaDaily";
 import { planBudget, type AccountWeek, type PlanBudget } from "./quotaHistory";
@@ -291,9 +292,10 @@ export async function planReports(
   const cycles = plans.map((plan) => currentCycle(plan.renewalDay, today, workingDays));
   // The daily chart looks back a week, which can reach before every cycle.
   const earliest = cycles.reduce((min, cycle) => (cycle.from < min ? cycle.from : min), addDays(today, -7));
-  const [usage, quotaRows] = await Promise.all([
+  const [usage, quotaRows, dismissals] = await Promise.all([
     teamUsage(db, teamID, earliest, today, { models: false }),
     teamQuotaWindows(db, teamID, earliest),
+    teamClaimDismissals(db, teamID, now),
   ]);
   const dayValues = planDayValues(plans, usage);
 
@@ -314,10 +316,12 @@ export async function planReports(
     const projected = cycle.workingDaysElapsed === 0 ? value : value + (workingValue / cycle.workingDaysElapsed) * cycle.workingDaysLeft;
     const multiple = projected / cycleCost;
     const covered = (user: string) => covers(plan, user);
+    // The quota figures' view of the plan: its covered members, without the claims marked as not a reset.
+    const quotaPlan = { provider: plan.provider, covered, dismissals };
     // Usage above counts every account; the quota figures leave out the ones the owner hid.
     const rows = withoutHidden(quotaRows, plan);
     const hiddenRows = plan.hiddenAccounts.length === 0 ? [] : quotaRows.filter((row) => row.provider === plan.provider && plan.hiddenAccounts.includes(row.account_key));
-    const quota = planQuota(rows, { provider: plan.provider, covered, cycleFrom: cycle.from, cycleCostUSD: cycleCost }, now, workingDays);
+    const quota = planQuota(rows, { ...quotaPlan, cycleFrom: cycle.from, cycleCostUSD: cycleCost }, now, workingDays);
     return {
       id: plan.id,
       provider: plan.provider,
@@ -342,12 +346,12 @@ export async function planReports(
       projectedValueUSD: round2(projected),
       projectedMultiple: Math.round(multiple * 100) / 100,
       quota,
-      daily: planDaily(rows, { provider: plan.provider, covered }, today, workingDays),
-      sessions: planSessions(rows, { provider: plan.provider, covered, cycleFrom: cycle.from }),
-      budget: withPace(planBudget(rows, { provider: plan.provider, covered }, today, now, workingDays, pace?.timeZone ?? null), () =>
-        pace === null ? null : planPace(rows, { provider: plan.provider, covered }, today, now, pace)),
-      hiddenPerAccount: planBudget(hiddenRows, { provider: plan.provider, covered }, today, now, workingDays)?.perAccount ?? [],
-      perDeviceAccounts: perDeviceAccounts(rows, { provider: plan.provider, covered }, cycle.from < addDays(today, -7) ? cycle.from : addDays(today, -7)),
+      daily: planDaily(rows, quotaPlan, today, workingDays),
+      sessions: planSessions(rows, { ...quotaPlan, cycleFrom: cycle.from }),
+      budget: withPace(planBudget(rows, quotaPlan, today, now, workingDays, pace?.timeZone ?? null), () =>
+        pace === null ? null : planPace(rows, quotaPlan, today, now, pace)),
+      hiddenPerAccount: planBudget(hiddenRows, quotaPlan, today, now, workingDays)?.perAccount ?? [],
+      perDeviceAccounts: perDeviceAccounts(rows, quotaPlan, cycle.from < addDays(today, -7) ? cycle.from : addDays(today, -7)),
       // Claimed resets are free: a plan is underused by what it used of its paid limit, not of its capacity.
       underused: quota === null ? multiple < 1 : (quota.paidPercent ?? quota.usedPercent) < UNDERUSED_PERCENT,
       mismatches: planMismatches(plan, (userID) => covers(plan, userID), cycle.from, detections),

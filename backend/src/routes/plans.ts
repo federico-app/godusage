@@ -3,6 +3,7 @@ import { badRequest, forbidden, json, notFound, nowISO, readJSONObject } from ".
 import type { PlanPace } from "../livePace";
 import { covers, keepUnsentFields, MAX_HIDDEN_ACCOUNTS, parseAccountKey, parsePlans, planReports, withoutHidden, type PlanReport, type PlanRow } from "../plans";
 import { termsOn } from "../planChanges";
+import { parseClaimDismissal, setClaimDismissal, teamClaimDismissals } from "../claimDismissals";
 import { teamQuotaReadings, teamQuotaWindows } from "../quota";
 import { dayBounds, unionHours } from "../livePace";
 import { loadMemberHours, parseTimeZone } from "../schedules";
@@ -203,7 +204,7 @@ function withAccountNames(accounts: AccountWeek[], userID: string, names: Record
  */
 function cachedReport(env: Pick<Env, "db" | "cache">, now: Date, teamID: string, today: string, timeZone: string | null) {
   // The key names the report's shape: a report cached before the account keys must not be served.
-  return cachedTeamResult(env.cache, now, teamID, `plans|v3|${today}|${timeZone ?? ""}`, 10 * 60_000, () => report(env.db, teamID, today, now, timeZone));
+  return cachedTeamResult(env.cache, now, teamID, `plans|v4|${today}|${timeZone ?? ""}`, 10 * 60_000, () => report(env.db, teamID, today, now, timeZone));
 }
 
 /** GET /v1/teams/:teamID/plans?today=&tz= — the team's plans and their report, for any member. */
@@ -221,13 +222,15 @@ export const getPlans: Handler = async ({ request, env, url, params, deps }) => 
 async function history(db: Queryable, teamID: string, today: string, now: Date, weeks: number) {
   const [plans, workingDays] = await Promise.all([loadPlans(db, teamID), loadWorkingDays(db, teamID)]);
   // The open window plus `weeks` - 1 before it, with a week to spare for windows cut short by a reset.
-  const rows = plans.length === 0 ? [] : await teamQuotaWindows(db, teamID, addDays(today, -7 * weeks));
+  const [rows, dismissals] = plans.length === 0
+    ? [[], []]
+    : await Promise.all([teamQuotaWindows(db, teamID, addDays(today, -7 * weeks)), teamClaimDismissals(db, teamID, now)]);
   return {
     plans: plans.map((plan) => ({
       id: plan.id,
       provider: plan.provider,
       name: termsOn(plan, today).name,
-      weeks: planHistory(withoutHidden(rows, plan), { provider: plan.provider, covered: (userID) => covers(plan, userID) }, today, now, weeks, workingDays),
+      weeks: planHistory(withoutHidden(rows, plan), { provider: plan.provider, covered: (userID) => covers(plan, userID), dismissals }, today, now, weeks, workingDays),
     })),
     workingDays,
   };
@@ -370,6 +373,25 @@ export const putHiddenAccount: Handler = async ({ request, env, url, params, dep
   });
   await env.cache.forgetTeams([teamID], "plans|");
   const fresh = await report(env.db, teamID, today, now, parseTimeZone(url.searchParams.get("tz")));
+  return json(forViewer(fresh, user.id, viewer));
+};
+
+/**
+ * PUT /v1/teams/:teamID/plans/claim-dismissals?today=&tz= { provider, account, windowEndsAt, at, dismissed }
+ * — marks a claimed reset the team's Macs inferred from a drop as not a reset for this team, or counts
+ * it again (see claimDismissals.ts). Owner only. Every plan figure that merges quota windows leaves it
+ * out, so the cached results go. Returns the fresh report.
+ */
+export const putClaimDismissal: Handler = async ({ request, env, url, params, deps }) => {
+  const user = await requireUser(request, env.db);
+  const teamID = params.teamID!;
+  const viewer = await membership(env.db, teamID, user.id);
+  if (viewer.role !== "owner") throw forbidden("Only team owners can mark a claimed reset as not a reset.");
+  const input = parseClaimDismissal(await readJSONObject(request));
+  const now = deps.now();
+  await env.db.transaction((tx) => setClaimDismissal(tx, teamID, user.id, input, now));
+  await env.cache.forgetTeams([teamID], "plans|");
+  const fresh = await report(env.db, teamID, viewerToday(url, now), now, parseTimeZone(url.searchParams.get("tz")));
   return json(forViewer(fresh, user.id, viewer));
 };
 
