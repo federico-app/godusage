@@ -12,6 +12,8 @@ struct ClaudeMappedUsage: Equatable, Sendable {
     var warningAction: ProviderSnapshot.WarningAction = .refresh
     /// The live usage was withheld until the user signs in again (the account mismatch).
     var requiresLogin = false
+    /// When these meters were read live, for usage re-served from the last good read. Nil for a fresh read.
+    var fetchedAt: Date?
 }
 
 enum ClaudeUsageMapper {

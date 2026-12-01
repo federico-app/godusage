@@ -53,6 +53,13 @@ struct ProviderSnapshot: Hashable, Sendable, Codable {
     /// The fingerprint of the account behind the card's quota rows (see `TeamQuotaAccount`), so a
     /// team counts one account read on several Macs once. Nil when unknown, and in older caches.
     var quotaAccountKey: String?
+    /// When the quota rows were read from the provider, when that is earlier than `refreshedAt`: a
+    /// paced provider re-serves its last reading between live calls while its local tiles are fresh.
+    /// Nil when the rows were read at `refreshedAt`, and in older caches. Read it through `quotaReadAt`.
+    var quotaObservedAt: Date?
+
+    /// When the quota rows were read: `quotaObservedAt`, else `refreshedAt`.
+    var quotaReadAt: Date { quotaObservedAt.map { min($0, refreshedAt) } ?? refreshedAt }
 
     /// `warningAction` with its default applied — see the property.
     var resolvedWarningAction: WarningAction { warningAction ?? .refresh }

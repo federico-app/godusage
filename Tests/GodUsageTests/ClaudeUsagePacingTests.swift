@@ -35,6 +35,33 @@ final class ClaudeUsagePacingTests: XCTestCase {
         XCTAssertEqual(usageCalls(http), 2, "the third tick reads live again")
     }
 
+    func testCachedBarsKeepTheTimeTheyWereRead() async {
+        let clock = PacingClock(t0)
+        let (provider, http) = makeProvider(clock: clock) { _ in .ok }
+
+        let live = await provider.refresh()
+        XCTAssertEqual(live.quotaReadAt, t0)
+        clock.set(t0.addingTimeInterval(10 * 60))
+        let held = await provider.refresh()
+
+        XCTAssertEqual(usageCalls(http), 1)
+        XCTAssertEqual(held.refreshedAt, t0.addingTimeInterval(10 * 60), "the local tiles are fresh")
+        XCTAssertEqual(held.quotaReadAt, t0, "the re-served meters keep the time of the live read")
+    }
+
+    func testAPassAfterACachedWindowResetReadsLive() async {
+        let clock = PacingClock(t0)
+        // The session window resets 3 minutes after the first read.
+        let body = Data(#"{"five_hour":{"utilization":100,"resets_at":"2026-11-30T09:03:00.000Z"}}"#.utf8)
+        let (provider, http) = makeProvider(clock: clock, body: body) { _ in .ok }
+
+        _ = await provider.refresh()
+        clock.set(t0.addingTimeInterval(5 * 60))
+        _ = await provider.refresh()
+
+        XCTAssertEqual(usageCalls(http), 2, "the cached session reset, so its 100% no longer holds")
+    }
+
     func testRefreshClickReadsLiveInsideTheFloor() async {
         let clock = PacingClock(t0)
         let (provider, http) = makeProvider(clock: clock) { _ in .ok }
@@ -83,9 +110,10 @@ final class ClaudeUsagePacingTests: XCTestCase {
 
     private func makeProvider(
         clock: PacingClock,
+        body: Data? = nil,
         usage: @escaping @Sendable (HTTPRequest) -> PacingReply
     ) -> (ClaudeProvider, RoutingHTTPClient) {
-        let body = usageBody
+        let body = body ?? usageBody
         let http = RoutingHTTPClient { request in
             guard request.isClaudeUsagePoll else {
                 return HTTPResponse(statusCode: 404, headers: [:], body: Data())

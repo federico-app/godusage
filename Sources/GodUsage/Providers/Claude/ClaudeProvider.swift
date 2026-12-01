@@ -332,9 +332,10 @@ final class ClaudeProvider: ProviderRuntime {
 
         // Fresh enough: serve the last-good usage without a call. Several people sharing an account
         // each poll the same per-account quota, so automatic reads wait `ClaudeUsagePacing.minimumInterval`.
-        // A click on refresh still reads live.
+        // A click on refresh still reads live, and so does a pass after one of the cached windows reset.
         if !ProviderRefreshContext.isManual, let fetchedAt = lastGoodUsageAt,
            now().timeIntervalSince(fetchedAt) < ClaudeUsagePacing.minimumInterval,
+           !cachedUsagePassedAReset(),
            let cached = cachedUsage(credentials: state.displayOAuth)
         {
             return cached
@@ -479,7 +480,16 @@ final class ClaudeProvider: ProviderRuntime {
         )
         // A held reset grant past its deadline is gone, even while the live call is paused.
         mapped.lines = mapped.lines.map { ClaudeUsageMapper.droppingElapsedResetGrants($0, now: now()) }
+        mapped.fetchedAt = lastGoodUsageAt
         return mapped
+    }
+
+    /// A cached meter whose window has reset since the last read shows usage that no longer holds.
+    private func cachedUsagePassedAReset() -> Bool {
+        lastGoodUsage?.lines.contains { line in
+            guard case .progress(_, _, _, _, let resetsAt?, _, _) = line else { return false }
+            return resetsAt <= now()
+        } ?? false
     }
 
     /// A reset claim changed the limits, so the last-good meters and any 429 cooldown are stale: the
