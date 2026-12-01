@@ -107,14 +107,14 @@ export const deleteMe: Handler = async ({ request, env }) => {
 
 /**
  * GET /v1/me/export — everything the server keeps about the signed-in user, as one JSON document:
- * the account, Macs, phones linked by QR pairing, daily usage per provider and per model, the plan detected per provider on each Mac, team memberships, reactions given and
+ * the account, Macs, phones linked by QR pairing, daily usage per provider and per model, the plan detected per provider on each Mac, the Claude usage readings each Mac synced, team memberships, reactions given and
  * received, and challenges started. Session tokens are never included (only their count).
  */
 export const exportMe: Handler = async ({ request, env, deps }) => {
   const user = await requireUser(request, env.db);
   const id = [user.id];
   // One transaction, so the document is one consistent snapshot.
-  const [account, sessions, linkedDevices, devices, pulses, days, models, detectedPlans, quotaWindows, exclusions, teams, given, received, challenges, schedules, readings] = await env.db.transaction((tx) =>
+  const [account, sessions, linkedDevices, devices, pulses, days, models, detectedPlans, quotaWindows, exclusions, teams, given, received, challenges, schedules, readings, claudeSync] = await env.db.transaction((tx) =>
     Promise.all([
       tx.query("SELECT id, apple_sub, display_name, created_at, time_zone FROM users WHERE id = $1", id),
       tx.query("SELECT COUNT(*) AS n FROM sessions WHERE user_id = $1", id),
@@ -136,6 +136,11 @@ export const exportMe: Handler = async ({ request, env, deps }) => {
       tx.query("SELECT id, team_id, kind, starts_on, ends_on, created_at FROM challenges WHERE created_by = $1 ORDER BY created_at", id),
       tx.query("SELECT team_id, days, start_minute, end_minute, break_start_minute, break_end_minute, updated_at FROM team_work_schedules WHERE user_id = $1 ORDER BY team_id", id),
       tx.query("SELECT device_id, provider, account_key, ends_at, observed_at, percent FROM quota_readings WHERE user_id = $1 ORDER BY observed_at", id),
+      tx.query(
+        `SELECT device_id, account_key, reading, observed_at, grants, grants_checked_at, lease_until, blocked_until, blocked_at, consecutive_429, updated_at
+         FROM claude_usage_sync WHERE user_id = $1 ORDER BY device_id, account_key`,
+        id,
+      ),
     ]),
   );
   const row = account[0] as { id: string; apple_sub: string; display_name: string; created_at: string; time_zone: string | null };
@@ -145,6 +150,7 @@ export const exportMe: Handler = async ({ request, env, deps }) => {
     account: { id: row.id, appleUserID: row.apple_sub, displayName: row.display_name, createdAt: row.created_at, timeZone: row.time_zone },
     workingHours: schedules,
     quotaReadings: readings,
+    claudeUsageSync: claudeSync,
     activeSessions: (sessions[0] as { n: number }).n,
     linkedDevices,
     devices,
