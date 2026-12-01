@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.12.0
+
+### New Features
+- Each Claude and Codex plan in the Plans tab has a Usage Report that compares the share of the weekly limit used with the covered members' usage at API prices, by day, week and billing cycle, and shows what a full weekly limit is worth ([#163](https://github.com/federico-app/godusage/pull/163)) by @andreaAppload
+
+### Chores
+- ci: turn off commit signing in the publishing workflows ([#161](https://github.com/federico-app/godusage/pull/161)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.11.1...v1.12.0](https://github.com/federico-app/godusage/compare/v1.11.1...v1.12.0)
+
+- [1fba982](https://github.com/federico-app/godusage/commit/1fba982454a025902c090508c887b0938a86a917) Add a Usage Report to each Claude and Codex plan (#163) by @andreaAppload
+- [81d06f8](https://github.com/federico-app/godusage/commit/81d06f8e8e703467ae657ddcc9b07e375762ef29) ci: turn off commit signing in the publishing workflows (#161) by @andreaAppload
+
 ## v1.11.1
 
 ### Bug Fixes

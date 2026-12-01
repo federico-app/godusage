@@ -511,6 +511,13 @@ final class FakeTeamsAPI: TeamsAPI, @unchecked Sendable {
         if let historyError { throw historyError }
         return historyResult
     }
+    var usageReportResult = TeamPlanUsageReport(plans: [], workingDays: nil)
+    var usageReportError: Error?
+    func planUsageReport(token: String, teamID: String, today: String, days: Int, weeks: Int, cycles: Int) async throws -> TeamPlanUsageReport {
+        log.append("planUsageReport \(teamID) \(days) \(weeks) \(cycles)")
+        if let usageReportError { throw usageReportError }
+        return usageReportResult
+    }
 
     var pairingCodes: [PairingCode] = []
     var linkedDevicesResults: [[LinkedDevice]] = []
