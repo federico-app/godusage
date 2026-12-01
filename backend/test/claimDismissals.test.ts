@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { planQuota, type QuotaRow } from "../src/quota";
-import { accountWindows, type ClaimDismissal, type QuotaClaim } from "../src/quotaClaims";
+import { planPace, type PaceContext } from "../src/livePace";
+import { planQuota, type QuotaReading, type QuotaRow } from "../src/quota";
+import { accountWindows, mergeRows, type ClaimDismissal, type ClaimSpan, type QuotaClaim } from "../src/quotaClaims";
 import { planBudget, planHistory } from "../src/quotaHistory";
 import { api, NOW, teamWith, upload } from "./support";
 
@@ -21,7 +22,10 @@ function row(overrides: Partial<QuotaRow> = {}): QuotaRow {
 const inferred = (overrides: Partial<QuotaClaim> = {}): QuotaClaim =>
   ({ at: iso("2026-10-05T09:00:00Z"), after: iso("2026-10-05T08:00:00Z"), percent: 16, day: "2026-10-05", recorded: false, ...overrides });
 const days = (entries: [string, number][]) => entries.map(([day, percent]) => ({ day, percent }));
-/** 16 used by Sunday, none Monday before the drop, 5 since. */
+/**
+ * Read as 16 by Sunday, then a drop Monday morning to 0 and 5 since: the 16 was read against a smaller
+ * plan's limit while the account switched plans, and the provider's 5 is the week's real share.
+ */
 const switched = row({
   percent: 5, claims: [inferred()], stretch_since: iso("2026-10-05T09:00:00Z"),
   days: days([["2026-10-02", 6], ["2026-10-03", 12], ["2026-10-04", 16], ["2026-10-05", 21]]),
@@ -32,30 +36,125 @@ const dismissal: ClaimDismissal = {
 const plan = { provider: "claude", covered: () => true };
 const dismissed = { ...plan, dismissals: [dismissal] };
 
+const span = (after: string, at: string): ClaimSpan => ({ after: Date.parse(after), at: Date.parse(at) });
+
+/** The days only grow, and the last one is the window's use. */
+function expectConsistentDays(window: { days: Map<string, number>; used: number }) {
+  const values = [...window.days.entries()].sort(([a], [b]) => (a < b ? -1 : 1)).map(([, value]) => value);
+  values.forEach((value, index) => expect(value).toBeGreaterThanOrEqual(values[index - 1] ?? 0));
+  expect(Math.max(...values)).toBe(window.used);
+}
+
 describe("a claimed reset marked as not a reset", () => {
-  it("joins the stretches before and after it and adds no limit", () => {
+  it("discards the share read before it, adds no limit, and scales the earlier days to the provider's share", () => {
     const [window] = [...accountWindows([switched], dismissed, { weekly: true }).values()][0]!;
-    expect(window).toMatchObject({ claims: [], segments: [21], used: 21, capacity: 100 });
-    expect(window!.dismissed).toMatchObject([{ percent: 16, recorded: false, usedAt: 16 }]);
-    // The day readings are the share used so far, which the claim never changed.
-    expect([...window!.days.entries()]).toEqual([["2026-10-02", 6], ["2026-10-03", 12], ["2026-10-04", 16], ["2026-10-05", 21]]);
+    expect(window).toMatchObject({ claims: [], segments: [5], used: 5, capacity: 100 });
+    expect(window!.dismissed).toMatchObject([{ percent: 16, recorded: false }]);
+    // Monday's reading loses the 16; the days before scale down so none passes Monday's 5.
+    expect([...window!.days.entries()]).toEqual([["2026-10-02", 1.875], ["2026-10-03", 3.75], ["2026-10-04", 5], ["2026-10-05", 5]]);
   });
 
-  it("reads 21 of 100 in the budget, today 5, with no restart and no reset mark", () => {
+  it("reads the provider's 5 of 100 in the budget, with no restart and no reset mark", () => {
     const before = planBudget([switched], plan, "2026-10-05", NOW, WEEKDAYS)!;
     expect(before).toMatchObject({ todayPercent: 5, week: { usedPercent: 21, capacityPercent: 200, segments: [16, 5], resets: 1 } });
     const after = planBudget([switched], dismissed, "2026-10-05", NOW, WEEKDAYS)!;
     expect(after.week).toBeUndefined();
-    // 79 left of the one limit at the start of Monday.
-    expect(after).toMatchObject({ todayPercent: 5, leftPercent: 84, affordablePercent: 21 });
-    expect(after.perAccount[0]).toMatchObject({ percent: 21, todayPercent: 5 });
+    // The provider says 5 in all, and the days before held it: nothing today, 95 left over Monday to Thursday.
+    expect(after).toMatchObject({ todayPercent: 0, leftPercent: 95, affordablePercent: 23.8 });
+    expect(after.perAccount[0]).toMatchObject({ percent: 5, todayPercent: 0 });
     expect(after.perAccount[0]!.usedPercent).toBeUndefined();
     expect(after.perAccount[0]!.claims).toEqual([{ at: "2026-10-05T09:00:00.000Z", percent: 16, recorded: false, dismissed: true }]);
-    expect(after.days.find((day) => day.day === "2026-10-05")).toEqual({ day: "2026-10-05", percent: 5, working: true, estimated: false });
-    expect(after.days.find((day) => day.day === "2026-10-04")).toMatchObject({ percent: 4 });
+    expect(after.days.find((day) => day.day === "2026-10-05")).toEqual({ day: "2026-10-05", percent: 0, working: true, estimated: false });
+    expect(after.days.map((day) => day.percent).slice(0, 4)).toEqual([1.9, 1.9, 1.3, 0]);
   });
 
-  it("counts the week as 21% in the history and the plan's quota", () => {
+  it("follows the provider in a week that started today: the real case of a plan switch", () => {
+    // The week started Monday 04:00. Read 16 at 05:00 (against the smaller plan), 0 at 06:00, 7 by noon.
+    const today = row({
+      ends_at: iso("2026-10-12T04:00:00Z"), percent: 7, stretch_since: iso("2026-10-05T06:00:00Z"),
+      claims: [inferred({ after: iso("2026-10-05T05:00:00Z"), at: iso("2026-10-05T06:00:00Z") })], days: days([["2026-10-05", 23]]),
+    });
+    const off = { ...plan, dismissals: [{ ...dismissal, windowEndsAt: Date.parse("2026-10-12T04:00:00Z"), after: Date.parse("2026-10-05T05:00:00Z"), at: Date.parse("2026-10-05T06:00:00Z") }] };
+    expect(planBudget([today], plan, "2026-10-05", NOW, WEEKDAYS)).toMatchObject({ todayPercent: 23, week: { usedPercent: 23, capacityPercent: 200 } });
+    const budget = planBudget([today], off, "2026-10-05", NOW, WEEKDAYS)!;
+    expect(budget).toMatchObject({ todayPercent: 7, leftPercent: 100 });
+    expect(budget.week).toBeUndefined();
+    expect(budget.perAccount[0]).toMatchObject({ percent: 7, todayPercent: 7 });
+    // Live Pace: the reading before the drop counts as the share at the week's start, the ones after lose the 16.
+    const reading = (at: string, percent: number): QuotaReading => ({
+      user_id: "u1", device_id: "d1", provider: "claude", account_key: A, ends_at: today.ends_at, observed_at: iso(at), percent,
+    });
+    const context: PaceContext = {
+      timeZone: "UTC", teamDays: WEEKDAYS, hours: new Map(),
+      readings: [reading("2026-10-05T05:00:00Z", 16), reading("2026-10-05T06:00:00Z", 16), reading("2026-10-05T12:00:00Z", 23)],
+    };
+    const pace = planPace([today], off, "2026-10-05", NOW, context)!;
+    expect(pace).toMatchObject({ usedPercent: 7, leftPercent: 100 });
+    expect(pace.rebase).toBeUndefined();
+    expect(pace.today.map((point) => point.percent)).toEqual([0, 0, 7]);
+  });
+
+  it("never lets a day before the drop pass the provider's share for the week", () => {
+    // Monday read 30 (against the smaller limit); Tuesday 09:00 it dropped to 10, then 12.
+    const tuesday = new Date("2026-10-06T12:00:00Z");
+    const later = row({
+      percent: 12, observed_at: iso("2026-10-06T12:00:00Z"), stretch_since: iso("2026-10-06T09:00:00Z"),
+      claims: [inferred({ after: iso("2026-10-05T18:00:00Z"), at: iso("2026-10-06T09:00:00Z"), percent: 30, day: "2026-10-06" })],
+      days: days([["2026-10-05", 30], ["2026-10-06", 42]]),
+    });
+    const off = { ...plan, dismissals: [{ ...dismissal, after: Date.parse("2026-10-05T18:00:00Z"), at: Date.parse("2026-10-06T09:00:00Z") }] };
+    const [window] = [...accountWindows([later], off, { weekly: true }).values()][0]!;
+    expect(window).toMatchObject({ used: 12, capacity: 100, segments: [12] });
+    // Monday scales down to Tuesday's 12, so the days add up to the provider's share.
+    expect([...window!.days.entries()]).toEqual([["2026-10-05", 12], ["2026-10-06", 12]]);
+    expect(planBudget([later], off, "2026-10-06", tuesday, WEEKDAYS)!.perAccount[0]).toMatchObject({ percent: 12, todayPercent: 0 });
+  });
+
+  it("scales the previous claim's day too, when the discarded stretch reaches into it", () => {
+    // A real reset Saturday 06:00 at 50; then use read against the smaller limit took Saturday to 90; the
+    // dismissed drop Monday 09:00 (40 before it in that stretch) left 10.
+    const merged = mergeRows([row({
+      percent: 10, stretch_since: iso("2026-10-05T09:00:00Z"),
+      claims: [
+        inferred({ after: iso("2026-10-03T05:00:00Z"), at: iso("2026-10-03T06:00:00Z"), percent: 50, day: "2026-10-03", recorded: true }),
+        inferred({ percent: 40 }),
+      ],
+      days: days([["2026-10-02", 50], ["2026-10-03", 90], ["2026-10-04", 90], ["2026-10-05", 100]]),
+    })], [span("2026-10-05T08:00:00Z", "2026-10-05T09:00:00Z")]);
+    expect(merged).toMatchObject({ used: 60, capacity: 200, segments: [50, 10] });
+    expect([...merged.days.entries()]).toEqual([["2026-10-02", 50], ["2026-10-03", 60], ["2026-10-04", 60], ["2026-10-05", 60]]);
+    expectConsistentDays(merged);
+  });
+
+  it("scales two dismissed stretches in a row to the provider's final share", () => {
+    const merged = mergeRows([row({
+      percent: 5, stretch_since: iso("2026-10-05T09:00:00Z"),
+      claims: [inferred({ after: iso("2026-10-03T08:00:00Z"), at: iso("2026-10-03T09:00:00Z"), percent: 30, day: "2026-10-03" }), inferred({ percent: 40 })],
+      days: days([["2026-10-02", 20], ["2026-10-03", 40], ["2026-10-04", 70], ["2026-10-05", 75]]),
+    })], [span("2026-10-03T08:00:00Z", "2026-10-03T09:00:00Z"), span("2026-10-05T08:00:00Z", "2026-10-05T09:00:00Z")]);
+    expect(merged).toMatchObject({ used: 5, capacity: 100, segments: [5], claims: [] });
+    expect([...merged.days.entries()]).toEqual([["2026-10-02", 1.25], ["2026-10-03", 1.25], ["2026-10-04", 5], ["2026-10-05", 5]]);
+    expectConsistentDays(merged);
+  });
+
+  it("counts the share of a Mac that never saw the dismissed drop and read after it", () => {
+    const sawIt = row({ percent: 2, observed_at: iso("2026-10-05T09:30:00Z"), stretch_since: iso("2026-10-05T09:00:00Z"), claims: [inferred()] });
+    const other = row({ device_id: "d2", percent: 20, stretch_since: iso("2026-10-02T09:00:00Z") });
+    const merged = mergeRows([sawIt, other], [span("2026-10-05T08:00:00Z", "2026-10-05T09:00:00Z")]);
+    expect(merged).toMatchObject({ used: 20, segments: [20] });
+    expect(merged.correct("u1|d2", Date.parse("2026-10-05T12:00:00Z"), 20)).toBe(20);
+  });
+
+  it("keeps an older app's share read after the dismissed drop as the floor", () => {
+    const aware = row({ percent: 5, observed_at: iso("2026-10-05T10:00:00Z"), stretch_since: iso("2026-10-05T09:00:00Z"), claims: [inferred()] });
+    const legacy = row({ device_id: "old", percent: 30, claims: null });
+    expect(mergeRows([aware, legacy], [span("2026-10-05T08:00:00Z", "2026-10-05T09:00:00Z")])).toMatchObject({ used: 30, segments: [5] });
+    // Read before the drop, its share may be the wrong one: no floor.
+    const early = row({ device_id: "old", percent: 30, claims: null, observed_at: iso("2026-10-05T08:30:00Z") });
+    expect(mergeRows([aware, early], [span("2026-10-05T08:00:00Z", "2026-10-05T09:00:00Z")])).toMatchObject({ used: 5 });
+  });
+
+  it("counts the week at the provider's share in the history and the plan's quota", () => {
     const closed = row({
       ends_at: iso("2026-10-02T00:00:00Z"), observed_at: iso("2026-10-01T23:00:00Z"), percent: 5,
       claims: [inferred({ at: iso("2026-09-29T09:00:00Z"), after: iso("2026-09-28T18:00:00Z"), day: "2026-09-29" })],
@@ -67,17 +166,17 @@ describe("a claimed reset marked as not a reset", () => {
     const [counted] = planHistory([closed], plan, "2026-10-05", NOW, 1, WEEKDAYS);
     expect(counted).toMatchObject({ percent: 10.5, usedPercent: 21, capacityPercent: 200, resets: 1 });
     const [week] = planHistory([closed], off, "2026-10-05", NOW, 1, WEEKDAYS);
-    expect(week).toMatchObject({ percent: 21 });
+    expect(week).toMatchObject({ percent: 5 });
     expect(week!.resets).toBeUndefined();
     const quota = planQuota([closed], { ...off, cycleFrom: "2026-10-01", cycleCostUSD: 100 }, NOW, WEEKDAYS);
-    expect(quota).toEqual({ usedPercent: 21, accounts: 1, windows: 1, estimatedWindows: 0, wastedUSD: 79 });
+    expect(quota).toEqual({ usedPercent: 5, accounts: 1, windows: 1, estimatedWindows: 0, wastedUSD: 95 });
   });
 
   it("matches every Mac's copy of the claim within the slack, but never a recorded claim", () => {
     // A second Mac read the drop later and narrower; the claims merge, and the dismissal still matches.
     const other = row({ device_id: "d2", percent: 5, claims: [inferred({ at: iso("2026-10-05T09:20:00Z"), after: iso("2026-10-05T08:50:00Z") })] });
     const [window] = [...accountWindows([switched, other], dismissed, { weekly: true }).values()][0]!;
-    expect(window).toMatchObject({ claims: [], capacity: 100, used: 21 });
+    expect(window).toMatchObject({ claims: [], capacity: 100, used: 5 });
     // A dismissal 2 hours off names another claim.
     const far = { ...plan, dismissals: [{ ...dismissal, after: Date.parse("2026-10-05T11:00:00Z"), at: Date.parse("2026-10-05T11:00:00Z") }] };
     expect([...accountWindows([switched], far, { weekly: true }).values()][0]![0]).toMatchObject({ capacity: 200 });
@@ -100,16 +199,17 @@ describe("a claimed reset marked as not a reset", () => {
     expect(window!.dismissed.map((claim) => new Date(claim.at).toISOString())).toEqual(["2026-10-03T10:00:00.000Z"]);
   });
 
-  it("never counts the share used before today as today's, with a claim today or without", () => {
+  it("never counts the share used before today as today's", () => {
     // The week started Sunday, so without a reading before today Monday would count from 0: the claim's
-    // reading before the drop (Sunday 20:00, at 16) shows that share was used before today.
+    // reading before the drop (Sunday 20:00, at 16) shows that share was used before today. Marked as not
+    // a reset, that reading was wrong and tells nothing: the provider's 5 counts from the week's start.
     const sunday = row({
       ends_at: iso("2026-10-11T00:00:00Z"), percent: 5, days: days([["2026-10-05", 21]]),
       claims: [inferred({ after: iso("2026-10-04T20:00:00Z") })],
     });
     expect(planBudget([sunday], plan, "2026-10-05", NOW, WEEKDAYS)).toMatchObject({ todayPercent: 5 });
     const off = { ...plan, dismissals: [{ ...dismissal, windowEndsAt: Date.parse("2026-10-11T00:00:00Z"), after: Date.parse("2026-10-04T20:00:00Z") }] };
-    expect(planBudget([sunday], off, "2026-10-05", NOW, WEEKDAYS)).toMatchObject({ todayPercent: 5, leftPercent: 84 });
+    expect(planBudget([sunday], off, "2026-10-05", NOW, WEEKDAYS)).toMatchObject({ todayPercent: 5, leftPercent: 100 });
   });
 });
 
@@ -152,15 +252,15 @@ describe("claim dismissals over the API", () => {
     expect(response.status).toBe(200);
     const after = response.body.plans[0];
     expect(after.budget.week).toBeUndefined();
-    expect(after.budget).toMatchObject({ todayPercent: 5, leftPercent: 84 });
-    expect(after.budget.perAccount[0]).toMatchObject({ percent: 21, claims: [{ percent: 16, recorded: false, dismissed: true }] });
+    expect(after.budget).toMatchObject({ todayPercent: 0, leftPercent: 95 });
+    expect(after.budget.perAccount[0]).toMatchObject({ percent: 5, claims: [{ percent: 16, recorded: false, dismissed: true }] });
     // Members see it too: the dismissal is the team's, and the cached report went.
     const asBea = await plans(bea.token);
     expect(asBea.budget.week).toBeUndefined();
-    expect(asBea.budget.perAccount[0]).toMatchObject({ percent: 21, claims: [{ dismissed: true }] });
+    expect(asBea.budget.perAccount[0]).toMatchObject({ percent: 5, claims: [{ dismissed: true }] });
     expect(asBea.budget.perAccount[0].account).toBeUndefined();
     const week = await history();
-    expect(week).toMatchObject({ percent: 21 });
+    expect(week).toMatchObject({ percent: 5 });
     expect(week.resets).toBeUndefined();
     expect((await usageWeek()).resets).toBeUndefined();
 

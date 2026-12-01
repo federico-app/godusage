@@ -389,8 +389,9 @@ final class TeamPlansStore {
         }
     }
 
-    /// Marks a claimed reset the Macs inferred from a drop as not a reset for the team (it then adds no
-    /// limit, and the use before and after it counts as one stretch), or counts it again. Owners only.
+    /// Marks a claimed reset the Macs inferred from a drop as not a reset for the team (the share read
+    /// before the drop was wrong, so the server discards it and adds no limit), or counts it again.
+    /// Owners only.
     /// Returns whether the server accepted it.
     @discardableResult
     func setClaimDismissed(teamID: String, claim: TeamPlanClaimRef, dismissed: Bool) async -> Bool {
