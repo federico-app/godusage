@@ -163,6 +163,7 @@ extension ClaudeProvider {
     func forgetGrantsAfterResetClaim() {
         resetGrantsCheck = nil
         resetClaimEpoch += 1
+        persistPacingState()
     }
 
     /// Collapses a claim response to the popover's outcome. The popover's request id is fresh per

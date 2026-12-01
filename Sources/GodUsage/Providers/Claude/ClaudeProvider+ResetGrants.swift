@@ -53,5 +53,6 @@ extension ClaudeProvider {
     func carryResetGrantsCheck(from previous: ClaudeOAuth, to renewed: ClaudeOAuth) {
         guard resetGrantsCheck?.credentialFingerprint == Self.credentialFingerprint(previous) else { return }
         resetGrantsCheck?.credentialFingerprint = Self.credentialFingerprint(renewed)
+        persistPacingState()
     }
 }

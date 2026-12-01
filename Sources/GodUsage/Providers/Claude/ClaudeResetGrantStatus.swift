@@ -3,8 +3,8 @@ import Foundation
 /// A typed read of the reset-grants body's `cedar_ember` block (Anthropic's one-off usage-limit reset
 /// grants). Both the Rate Limit Resets row and the claim read this one model, so the row can't offer a
 /// reset the claim would refuse to spend.
-struct ClaudeResetGrantStatus: Equatable, Sendable {
-    struct Grant: Equatable, Sendable {
+struct ClaudeResetGrantStatus: Codable, Equatable, Sendable {
+    struct Grant: Codable, Equatable, Sendable {
         var id: String
         var resetsLeft: Int
         var endsAt: Date?
