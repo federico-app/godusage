@@ -1,5 +1,153 @@
 # Changelog
 
+## v1.12.4
+
+### Bug Fixes
+- This Week's Limit no longer shows more used today than in the whole week: a dip in the weekly share that a Mac took for a claimed reset and then dropped left today at 16% + 10% = 26% on a week at 16%. Each day now stays under the week's share, also for days already uploaded ([#170](https://github.com/federico-app/godusage/pull/170)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.3...v1.12.4](https://github.com/federico-app/godusage/compare/v1.12.3...v1.12.4)
+
+- [fb924ac](https://github.com/federico-app/godusage/commit/fb924acfc1863b6661d847e7560786b53b29c5bb) Keep a day's share of the weekly limit under the week's own share (#170) by @andreaAppload
+
+## v1.12.3
+
+### Bug Fixes
+- A claimed reset marked Not a Reset now discards the share read before the drop and follows the provider's share after it, instead of adding the two: a plan switched to Pro and back, whose readings were briefly against Pro's smaller limit, now shows 7% of 100% used this week and today instead of 23% ([#168](https://github.com/federico-app/godusage/pull/168)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.2...v1.12.3](https://github.com/federico-app/godusage/compare/v1.12.2...v1.12.3)
+
+- [39a46d3](https://github.com/federico-app/godusage/commit/39a46d381a0cd8810c4cb188ff1a0ebb7a4594d8) Discard the reading before a dismissed reset instead of adding it (#168) by @andreaAppload
+
+## v1.12.2
+
+### Bug Fixes
+- Team owners can mark a claimed reset that GodUsage inferred from a drop in the weekly share, like a plan switch no Mac saw, as Not a Reset from the plan's accounts list: its use still counts, but it adds no extra limit, so the week reads 21% of 100% instead of 16% + 5% of 200%. Today's use no longer counts a share reached before today ([#166](https://github.com/federico-app/godusage/pull/166)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.1...v1.12.2](https://github.com/federico-app/godusage/compare/v1.12.1...v1.12.2)
+
+- [7fb497b](https://github.com/federico-app/godusage/commit/7fb497bd2c01ae170cc318ee04fd6977159b386a) Let owners mark an inferred claimed reset as Not a Reset (#166) by @andreaAppload
+
+## v1.12.1
+
+### Bug Fixes
+- Claude reads its live limits at most every 15 minutes on automatic refreshes and waits longer after repeated rate limits, so an account shared by several people no longer stays blocked by Anthropic for hours; clicking refresh still reads right away ([#162](https://github.com/federico-app/godusage/pull/162)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.0...v1.12.1](https://github.com/federico-app/godusage/compare/v1.12.0...v1.12.1)
+
+- [d83a16f](https://github.com/federico-app/godusage/commit/d83a16f21f9e7e602082b0b3383ac557b5719745) Read Claude usage every 15 minutes and stretch repeated 429 waits (#162) by @andreaAppload
+
+## v1.12.0
+
+### New Features
+- Each Claude and Codex plan in the Plans tab has a Usage Report that compares the share of the weekly limit used with the covered members' usage at API prices, by day, week and billing cycle, and shows what a full weekly limit is worth ([#163](https://github.com/federico-app/godusage/pull/163)) by @andreaAppload
+
+### Chores
+- ci: turn off commit signing in the publishing workflows ([#161](https://github.com/federico-app/godusage/pull/161)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.11.1...v1.12.0](https://github.com/federico-app/godusage/compare/v1.11.1...v1.12.0)
+
+- [1fba982](https://github.com/federico-app/godusage/commit/1fba982454a025902c090508c887b0938a86a917) Add a Usage Report to each Claude and Codex plan (#163) by @andreaAppload
+- [81d06f8](https://github.com/federico-app/godusage/commit/81d06f8e8e703467ae657ddcc9b07e375762ef29) ci: turn off commit signing in the publishing workflows (#161) by @andreaAppload
+
+## v1.11.1
+
+### Bug Fixes
+- This Week's Limit shows a team's shared plan again when you also have a personal plan of the same tier whose weekly limit resets at a different time ([#159](https://github.com/federico-app/godusage/pull/159)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.11.0...v1.11.1](https://github.com/federico-app/godusage/compare/v1.11.0...v1.11.1)
+
+- [0313dd6](https://github.com/federico-app/godusage/commit/0313dd607793251c8b14c8ebd6098ee40ddc6291) Show both plans when same-tier weekly limits reset apart (#159) by @andreaAppload
+
+## v1.11.0
+
+### New Features
+- Antigravity shows tokens and estimated spend for Today, Yesterday and the Last 30 Days, plus a usage trend, read from Antigravity's local conversations and priced at Google's Gemini list prices ([#156](https://github.com/federico-app/godusage/pull/156)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.10.7...v1.11.0](https://github.com/federico-app/godusage/compare/v1.10.7...v1.11.0)
+
+- [6d71cab](https://github.com/federico-app/godusage/commit/6d71cab160892b473fd2157511bae3745b00e1eb) Add Antigravity token and spend tiles from local conversations (#156) by @andreaAppload
+
+## v1.10.7
+
+### Bug Fixes
+- GodUsage no longer uses a lot of CPU with the panel closed while a team member is active ([#154](https://github.com/federico-app/godusage/pull/154)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.10.6...v1.10.7](https://github.com/federico-app/godusage/compare/v1.10.6...v1.10.7)
+
+- [d88f4c1](https://github.com/federico-app/godusage/commit/d88f4c142018f9fcb8418d836597eba5b0ef22a7) Stop the Teams live dot from rendering behind the closed popover (#154) by @andreaAppload
+
+## v1.10.6
+
+### Bug Fixes
+- With Antigravity 2.34 and later, GodUsage reads usage from the running Antigravity app again instead of Google's servers, so refreshes are faster ([#152](https://github.com/federico-app/godusage/pull/152)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.10.5...v1.10.6](https://github.com/federico-app/godusage/compare/v1.10.5...v1.10.6)
+
+- [9055ce7](https://github.com/federico-app/godusage/commit/9055ce7d17fe6522fff69dfbb00e69bcaeb19da3) fix(antigravity): read the language server's CSRF token from its hub file (#152) by @andreaAppload
+
+## v1.10.5
+
+### Bug Fixes
+- Antigravity's Session and Weekly meters show Gemini usage again instead of "No data" ([#150](https://github.com/federico-app/godusage/pull/150)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.10.4...v1.10.5](https://github.com/federico-app/godusage/compare/v1.10.4...v1.10.5)
+
+- [f4e288d](https://github.com/federico-app/godusage/commit/f4e288d2eed69d90b61620b607629dbf23d2c972) fix(antigravity): restore Gemini meters by sending the client User-Agent and asking daily first (#150) by @andreaAppload
+
+## v1.10.4
+
+### Bug Fixes
+- When Anthropic blocks Claude usage updates, the warning says when the shown values were fetched, and the app log records what Anthropic answered ([#148](https://github.com/federico-app/godusage/pull/148)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.10.3...v1.10.4](https://github.com/federico-app/godusage/compare/v1.10.3...v1.10.4)
+
+- [68b8955](https://github.com/federico-app/godusage/commit/68b8955fc244389383d47ee528c36af0c9731ffd) fix(claude): log 429 details and say when the shown values were fetched (#148) by @andreaAppload
+
+## v1.10.3
+
+### New Features
+- This Week's Limit shows above each past day the share of the weekly limit it used, so a heavy day reads apart from a lighter one even when both boxes are full ([#146](https://github.com/federico-app/godusage/pull/146)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.10.2...v1.10.3](https://github.com/federico-app/godusage/compare/v1.10.2...v1.10.3)
+
+- [9e45679](https://github.com/federico-app/godusage/commit/9e4567972edaf5b33e6b861a16f359d4f95460d4) feat(teams): week boxes show each past day's share of the weekly limit (#146) by @andreaAppload
+
 ## v1.10.2
 
 ### New Features
