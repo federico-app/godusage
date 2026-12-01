@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 
 @MainActor
@@ -30,21 +29,27 @@ final class ClaudeProvider: ProviderRuntime {
 
     /// Per-store backoff after a failed renewal attempt (`invalid_grant`, network failure), so an
     /// unrecoverable chain doesn't get a token-endpoint call every 5-minute cycle.
-    private var tokenRenewalCooldownUntil: [String: Date] = [:]
+    var tokenRenewalCooldownUntil: [String: Date] = [:]
 
     /// Last successful live-usage result and a rate-limit cooldown, carried across refreshes (the provider
     /// is a long-lived singleton). `/api/oauth/usage` rate-limits aggressively, so on a 429 we serve the
     /// last-good bars with a staleness note instead of blanking the dashboard, and skip the live call
     /// entirely until the cooldown expires so we don't keep hammering an endpoint that's already limiting
     /// us.
-    private var cachedCredentialFingerprint: Data?
-    private var lastGoodUsage: ClaudeMappedUsage?
+    /// All of it is also kept on disk per card (see `ClaudeUsagePacingStore`), so a relaunch paces the
+    /// same way.
+    var cachedCredentialFingerprint: Data?
+    var lastGoodUsage: ClaudeMappedUsage?
     /// When `lastGoodUsage` was fetched, named in the rate-limit warning.
-    private var lastGoodUsageAt: Date?
-    private var rateLimitedUntil: Date?
+    var lastGoodUsageAt: Date?
+    var rateLimitedUntil: Date?
     /// 429s in a row since the last successful usage call; stretches the cooldown (see
     /// `ClaudeUsagePacing`).
-    private var consecutiveRateLimits = 0
+    var consecutiveRateLimits = 0
+    /// Where the pacing state above survives relaunches; nil keeps it in memory only.
+    let pacingStore: ClaudeUsagePacingStore?
+    /// The pacing state last written to (or read from) `pacingStore`, so unchanged state isn't rewritten.
+    var persistedPacingState = ClaudeUsagePacingState()
     /// The last hourly reset-grants check (see `ClaudeProvider+ResetGrants.swift`).
     var resetGrantsCheck: ClaudeResetGrantsCheck?
     /// Bumped by each claim that changed something, so a grants or usage read that started before it
@@ -57,6 +62,20 @@ final class ClaudeProvider: ProviderRuntime {
     /// The windows the last successful claim refilled (the answer's `cleared`, else the grant's
     /// `clears`), for the Teams quota log (see `RecordedResetClaim`). Nil until a claim succeeds.
     var lastResetClaimCleared: [String]?
+    /// Shares readings with teammates on the same Claude account (see `ClaudeProvider+UsageSync.swift`);
+    /// nil reads Anthropic directly (the CLI, tests).
+    let usageSharing: ClaudeUsageSharing?
+    /// A report the server never received, sent with the next sync.
+    var pendingSyncReport: ClaudePendingSyncReport?
+    /// This Mac's clock minus the server's, from the last sync answer, so a report is fitted to the
+    /// server's idea of now.
+    var syncClockOffset: TimeInterval?
+    /// Why the last sync attempt couldn't be used, so the warning is logged once per reason.
+    var syncUnavailableReason: String?
+    /// The next sync follows a reset claim.
+    var syncAfterClaim = false
+    /// How long to wait before asking again when another Mac is reading and nothing can be shown yet.
+    var syncLeaseRetryDelay: Duration = .seconds(8)
 
     init(
         provider: Provider = ClaudeProvider.makeProvider(),
@@ -65,7 +84,9 @@ final class ClaudeProvider: ProviderRuntime {
         logUsageScanner: ClaudeLogUsageScanner = ClaudeLogUsageScanner(),
         tokenRenewal: ClaudeTokenRenewal = ClaudeTokenRenewal(),
         now: @escaping @Sendable () -> Date = Date.init,
-        pricing: @escaping @Sendable () async -> ModelPricing = ModelPricingStore.livePricing
+        pricing: @escaping @Sendable () async -> ModelPricing = ModelPricingStore.livePricing,
+        pacingStore: ClaudeUsagePacingStore? = nil,
+        usageSharing: ClaudeUsageSharing? = nil
     ) {
         self.provider = provider
         self.authStore = authStore
@@ -75,6 +96,9 @@ final class ClaudeProvider: ProviderRuntime {
         self.now = now
         self.pricing = pricing
         self.accountVerifier = ClaudeAccountVerifier(usageClient: usageClient, now: now)
+        self.pacingStore = pacingStore
+        self.usageSharing = usageSharing
+        restorePacingState()
     }
 
     var widgetDescriptors: [WidgetDescriptor] {
@@ -310,7 +334,8 @@ final class ClaudeProvider: ProviderRuntime {
     /// exactly as before.
     private func fetchLiveUsage(
         state: ClaudeCredentialState,
-        allowRenewal: Bool = true
+        allowRenewal: Bool = true,
+        liveRead decided: ClaudeLiveRead? = nil
     ) async throws -> ClaudeMappedUsage {
         activateLiveUsageCache(for: state.oauth)
 
@@ -323,24 +348,32 @@ final class ClaudeProvider: ProviderRuntime {
             return ClaudeUsageMapper.accountMismatchUsage(tokenAccount: tokenAccount)
         }
 
-        // Inside an active rate-limit cooldown, skip the live call and serve the last-good usage so a
-        // constantly-limited endpoint doesn't blank the dashboard (and we don't pile on more 429s).
-        if let until = rateLimitedUntil, now() < until {
-            AppLog.info(LogTag.plugin("claude"), "rate-limited (cooldown active, serving \(lastGoodUsage == nil ? "badge" : "last-good usage"))")
-            return rateLimitedSnapshot(credentials: state.displayOAuth, retryAfterSeconds: Int(until.timeIntervalSince(now()).rounded(.up)))
+        // The local cooldown and 15-minute floor, then the team usage sync, decide whether to read live
+        // (see `ClaudeProvider+UsageSync.swift`). A renewed token's second pass keeps the first decision.
+        let liveRead: ClaudeLiveRead
+        if let decided {
+            liveRead = decided
+        } else {
+            switch await decideLiveRead(state: state) {
+            case .serve(let usage): return usage
+            case .read(let read): liveRead = read
+            }
         }
-
-        // Fresh enough: serve the last-good usage without a call. Several people sharing an account
-        // each poll the same per-account quota, so automatic reads wait `ClaudeUsagePacing.minimumInterval`.
-        // A click on refresh still reads live, and so does a pass after one of the cached windows reset.
-        if !ProviderRefreshContext.isManual, let fetchedAt = lastGoodUsageAt,
-           now().timeIntervalSince(fetchedAt) < ClaudeUsagePacing.minimumInterval,
-           !cachedUsagePassedAReset(),
-           let cached = cachedUsage(credentials: state.displayOAuth)
-        {
-            return cached
+        do {
+            let usage = try await readLiveUsage(state: state, allowRenewal: allowRenewal, liveRead: liveRead)
+            await settleUnfinishedSync(liveRead)
+            return usage
+        } catch {
+            await settleUnfinishedSync(liveRead)
+            throw error
         }
+    }
 
+    private func readLiveUsage(
+        state: ClaudeCredentialState,
+        allowRenewal: Bool,
+        liveRead: ClaudeLiveRead
+    ) async throws -> ClaudeMappedUsage {
         // An expired stamp means the call below is doomed. Renew it first when the guards allow;
         // otherwise surface the renewal notice as before.
         if authStore.isExpired(state.oauth) {
@@ -351,7 +384,7 @@ final class ClaudeProvider: ProviderRuntime {
             var renewedState = state
             renewedState.oauth = renewed
             carryResetGrantsCheck(from: state.oauth, to: renewed)
-            return try await fetchLiveUsage(state: renewedState, allowRenewal: false)
+            return try await fetchLiveUsage(state: renewedState, allowRenewal: false, liveRead: liveRead)
         }
 
         // The token must belong to the account this card is named after (the state file's), or its
@@ -385,140 +418,46 @@ final class ClaudeProvider: ProviderRuntime {
             throw renewalError(for: state)
         }
 
-        // On a 429, start a cooldown (respecting Retry-After) and serve the last-good usage rather
-        // than a bare badge.
+        // On a 429, start a cooldown (respecting Retry-After; the account-wide block when synced) and
+        // serve the last-good usage rather than a bare badge.
         if response.statusCode == 429 {
             let retryAfterSeconds = ClaudeUsageMapper.parseRetryAfterSeconds(response, now: now())
             consecutiveRateLimits += 1
-            let cooldown = ClaudeUsagePacing.cooldown(retryAfterSeconds: retryAfterSeconds, consecutive: consecutiveRateLimits)
-            rateLimitedUntil = now().addingTimeInterval(cooldown)
+            let sharedBlock = await reportRateLimited(liveRead, retryAfterSeconds: retryAfterSeconds)
+            let until = sharedBlock ?? now().addingTimeInterval(
+                ClaudeUsagePacing.cooldown(retryAfterSeconds: retryAfterSeconds, consecutive: consecutiveRateLimits)
+            )
+            rateLimitedUntil = until
+            persistPacingState()
+            let wait = until.timeIntervalSince(now())
             AppLog.warn(
                 LogTag.plugin("claude"),
-                "usage 429 #\(consecutiveRateLimits) in a row, waiting \(Int(cooldown))s "
+                "usage 429 #\(consecutiveRateLimits) in a row, waiting \(Int(wait))s\(sharedBlock == nil ? "" : " (team-wide block)") "
                     + "(serving \(lastGoodUsage == nil ? "badge" : "last-good usage")); "
                     + ClaudeUsageMapper.rateLimitDiagnostics(response, retryAfterSeconds: retryAfterSeconds)
             )
-            return rateLimitedSnapshot(credentials: state.displayOAuth, retryAfterSeconds: Int(cooldown.rounded(.up)))
+            return rateLimitedSnapshot(credentials: state.displayOAuth, retryAfterSeconds: Int(wait.rounded(.up)))
         }
 
-        var mapped = try ClaudeUsageMapper.mapUsageResponse(response, credentials: state.displayOAuth, now: now())
-        if let resetGrants = await resetGrantsLine(credentials: state.oauth, usageURL: usageURL) {
-            mapped.lines.append(resetGrants)
+        let reading = try ClaudeUsageMapper.usageReading(response)
+        var mapped = ClaudeUsageMapper.mappedUsage(reading, credentials: state.displayOAuth)
+        let grants = await resetGrantsLine(
+            credentials: state.oauth, usageURL: usageURL, serverAsks: liveRead.ticket?.checkGrants
+        )
+        if let line = grants.line {
+            mapped.lines.append(line)
         }
-        // A claim that landed during this fetch makes these pre-claim meters; don't cache them over the
-        // post-claim refresh's.
+        // A claim that landed during this fetch makes these pre-claim meters; don't cache (or share) them
+        // over the post-claim refresh's.
         if resetClaimEpoch == claimEpoch {
             lastGoodUsage = mapped
             lastGoodUsageAt = now()
             rateLimitedUntil = nil
             consecutiveRateLimits = 0
+            await reportReading(liveRead, reading: reading, grants: grants)
         }
+        // Also saves a reset-grants check made above.
+        persistPacingState()
         return mapped
     }
-
-    /// The renewal error for a lapsed credential, named after the app that owns it.
-    private func renewalError(for state: ClaudeCredentialState) -> ClaudeAuthError {
-        state.source == .desktop ? .desktopTokenExpired : .loginRenewalRequired
-    }
-
-    /// One guarded renewal attempt for this credential's store, with a per-store cooldown after a
-    /// failed attempt so a revoked chain isn't retried every cycle. The renewal's blocking work
-    /// (keychain reads, a possible helper subprocess) runs off the main actor.
-    func renewToken(for state: ClaudeCredentialState) async -> ClaudeOAuth? {
-        let key: String
-        switch state.source {
-        case .keychainCurrentUser(let service): key = "keychain:\(service)"
-        case .file: key = "file"
-        case .keychainLegacy, .desktop, .environment: return nil
-        }
-        if let until = tokenRenewalCooldownUntil[key], now() < until {
-            return nil
-        }
-        let renewal = tokenRenewal
-        let path = authStore.renewalCredentialsPath()
-        let outcome = await Task.detached(priority: .utility) {
-            await renewal.renew(state: state, credentialsFilePath: path)
-        }.value
-        switch outcome {
-        case .renewed(let oauth), .adopted(let oauth):
-            tokenRenewalCooldownUntil[key] = nil
-            return oauth
-        case .skipped:
-            return nil
-        case .attemptFailed:
-            tokenRenewalCooldownUntil[key] = now().addingTimeInterval(ClaudeTokenRenewal.attemptCooldown)
-            return nil
-        }
-    }
-
-    /// Last-good usage with an appended staleness note when we have it; otherwise the plain rate-limited
-    /// badge (no successful fetch yet this run). `lastGoodUsage` only ever holds a clean `mapUsageResponse`
-    /// result (never a rate-limited snapshot), so the note is never duplicated and no stale spend tiles
-    /// ride along — `probe` appends those fresh after this returns.
-    private func rateLimitedSnapshot(credentials: ClaudeOAuth, retryAfterSeconds: Int?) -> ClaudeMappedUsage {
-        guard var mapped = cachedUsage(credentials: credentials) else {
-            return ClaudeUsageMapper.rateLimitedUsage(credentials: credentials, retryAfterSeconds: retryAfterSeconds)
-        }
-        mapped.lines.append(ClaudeUsageMapper.rateLimitedNote(retryAfterSeconds: retryAfterSeconds))
-        mapped.warning = ClaudeUsageMapper.rateLimitedWarning(
-            retryAfterSeconds: retryAfterSeconds, valuesFrom: lastGoodUsageAt, now: now()
-        )
-        // Last-good usage is a clean fetch, so its action is `.refresh`; the rate-limit notice replacing
-        // its warning must carry `.wait` with it or the triangle stays clickable on stale bars.
-        mapped.warningAction = .wait
-        return mapped
-    }
-
-    /// The last-good usage brought up to date without a call, or nil before the first successful one.
-    private func cachedUsage(credentials: ClaudeOAuth) -> ClaudeMappedUsage? {
-        guard var mapped = lastGoodUsage else { return nil }
-        // The cached mapping's plan is from fetch time; the tier can change while the live call is
-        // paused, so re-derive it from the credentials the caller just loaded.
-        mapped.plan = ClaudeUsageMapper.formatPlan(
-            subscriptionType: credentials.subscriptionType,
-            rateLimitTier: credentials.rateLimitTier
-        )
-        // A held reset grant past its deadline is gone, even while the live call is paused.
-        mapped.lines = mapped.lines.map { ClaudeUsageMapper.droppingElapsedResetGrants($0, now: now()) }
-        mapped.fetchedAt = lastGoodUsageAt
-        return mapped
-    }
-
-    /// A cached meter whose window has reset since the last read shows usage that no longer holds.
-    private func cachedUsagePassedAReset() -> Bool {
-        lastGoodUsage?.lines.contains { line in
-            guard case .progress(_, _, _, _, let resetsAt?, _, _) = line else { return false }
-            return resetsAt <= now()
-        } ?? false
-    }
-
-    /// A reset claim changed the limits, so the last-good meters and any 429 cooldown are stale: the
-    /// post-claim refresh must fetch live usage instead of serving the pre-claim snapshot.
-    func forgetLiveUsageAfterResetClaim() {
-        lastGoodUsage = nil
-        lastGoodUsageAt = nil
-        rateLimitedUntil = nil
-        consecutiveRateLimits = 0
-    }
-
-    /// Cache state belongs to the complete access + refresh credential pair. A login change therefore
-    /// clears both last-good usage and cooldown, even when the two accounts share an access token.
-    private func activateLiveUsageCache(for credentials: ClaudeOAuth) {
-        let fingerprint = Self.credentialFingerprint(credentials)
-        guard cachedCredentialFingerprint != fingerprint else { return }
-        cachedCredentialFingerprint = fingerprint
-        lastGoodUsage = nil
-        lastGoodUsageAt = nil
-        rateLimitedUntil = nil
-        consecutiveRateLimits = 0
-    }
-
-    static func credentialFingerprint(_ credentials: ClaudeOAuth) -> Data {
-        let access = Data((credentials.accessToken ?? "").utf8)
-        let refresh = Data((credentials.refreshToken ?? "").utf8)
-        var pair = Data(SHA256.hash(data: access))
-        pair.append(contentsOf: SHA256.hash(data: refresh))
-        return Data(SHA256.hash(data: pair))
-    }
-
 }

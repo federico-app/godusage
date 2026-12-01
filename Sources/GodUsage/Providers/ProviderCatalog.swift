@@ -13,7 +13,8 @@ enum ProviderCatalog {
         claudeDefaultDisplayName: String? = nil,
         defaultClaudeExtraLogRoots: [URL] = [],
         codexCards: [CodexAccountCard] = [],
-        codexIdentityCache: CodexHomeIdentityCache? = nil
+        codexIdentityCache: CodexHomeIdentityCache? = nil,
+        claudeUsageSharing: ClaudeUsageSharing? = nil
     ) -> [ProviderRuntime] {
         // Default provider order (see AGENTS.md "## Providers"): the three established providers first,
         // then every other provider alphabetically by display name. Account cards slot in right after
@@ -30,11 +31,13 @@ enum ProviderCatalog {
                 // belongs to one of them — fetching that account's usage onto the default card. Desktop
                 // returns as its own properly-pinned source kind in Phase 3.
                 authStore: ClaudeAuthStore(allowsDesktopFallback: claudeCards.isEmpty),
-                logUsageScanner: ClaudeLogUsageScanner(additionalRoots: defaultClaudeExtraLogRoots)
+                logUsageScanner: ClaudeLogUsageScanner(additionalRoots: defaultClaudeExtraLogRoots),
+                pacingStore: ClaudeUsagePacingStore(),
+                usageSharing: claudeUsageSharing
             ))
         }
         for card in claudeCards {
-            runtimes.append(claudeAccountRuntime(card: card))
+            runtimes.append(claudeAccountRuntime(card: card, usageSharing: claudeUsageSharing))
         }
         if codexCards.isEmpty {
             runtimes.append(CodexProvider(
@@ -66,7 +69,7 @@ enum ProviderCatalog {
     /// An extra Claude account card: same provider machinery, credentials and logs pinned to one
     /// login. The scanner's parse cache is partitioned per card so distinct homes never share
     /// records.
-    private static func claudeAccountRuntime(card: ClaudeAccountCard) -> ClaudeProvider {
+    private static func claudeAccountRuntime(card: ClaudeAccountCard, usageSharing: ClaudeUsageSharing?) -> ClaudeProvider {
         ClaudeProvider(
             provider: ClaudeProvider.makeProvider(id: card.id, displayName: card.displayName),
             authStore: ClaudeAuthStore(
@@ -75,7 +78,9 @@ enum ProviderCatalog {
             logUsageScanner: ClaudeLogUsageScanner(
                 cacheIdentityOverride: "claude-account:\(card.id)",
                 rootsOverride: [URL(fileURLWithPath: card.configDirPath)] + card.extraLogRoots
-            )
+            ),
+            pacingStore: ClaudeUsagePacingStore(),
+            usageSharing: usageSharing
         )
     }
 

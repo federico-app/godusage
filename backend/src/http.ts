@@ -33,10 +33,13 @@ export function errorResponse(error: ApiError): Response {
 /** Usage uploads are the largest bodies (about 30 days × a few providers × models). */
 const MAX_BODY_BYTES = 512 * 1024;
 
-/** Reads a JSON object body with a hard size cap, so an oversized upload cannot exhaust memory. */
-export async function readJSONObject(request: Request): Promise<Record<string, unknown>> {
+/**
+ * Reads a JSON object body with a hard size cap (`maxBytes`, 512 KB by default), so an oversized
+ * upload cannot exhaust memory.
+ */
+export async function readJSONObject(request: Request, maxBytes = MAX_BODY_BYTES): Promise<Record<string, unknown>> {
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > MAX_BODY_BYTES) throw new ApiError(413, "too_large", "Request body is too large.");
+  if (declared > maxBytes) throw new ApiError(413, "too_large", "Request body is too large.");
   if (!request.body) throw badRequest("Missing request body.");
 
   const reader = request.body.getReader();
@@ -46,7 +49,7 @@ export async function readJSONObject(request: Request): Promise<Record<string, u
     const { done, value } = await reader.read();
     if (done) break;
     size += value.byteLength;
-    if (size > MAX_BODY_BYTES) {
+    if (size > maxBytes) {
       await reader.cancel();
       throw new ApiError(413, "too_large", "Request body is too large.");
     }

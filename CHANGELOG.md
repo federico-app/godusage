@@ -1,5 +1,27 @@
 # Changelog
 
+## v1.13.0
+
+### New Features
+- Teammates who use the same Claude account now share one usage read: only one Mac asks Anthropic about every 15 minutes and the others reuse its values, so the account stops getting blocked ("Updates blocked by Anthropic"). A block after a 429 is shared too, so nobody extends it. Readings are shared only with people in a team with you ([#175](https://github.com/federico-app/godusage/pull/175)) by @andreaAppload
+- Teams backend: new endpoint that coordinates Claude usage reads per account ([#174](https://github.com/federico-app/godusage/pull/174)) by @andreaAppload
+
+### Bug Fixes
+- Quitting or updating GodUsage no longer resets the wait after an Anthropic block and no longer reads Claude usage again right away: the last values, the wait, the 15-minute spacing and the hourly reset check carry over to the next launch ([#172](https://github.com/federico-app/godusage/pull/172)) by @andreaAppload
+
+### Refactor
+- Claude usage readings have a stable typed format ([#173](https://github.com/federico-app/godusage/pull/173)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.12.4...v1.13.0](https://github.com/federico-app/godusage/compare/v1.12.4...v1.13.0)
+
+- [7c6d4a2](https://github.com/federico-app/godusage/commit/7c6d4a22d1a219eb4205206ebf6ea9f5057cfaad) Share one Claude usage read per account across teammates (#175) by @andreaAppload
+- [c32fec9](https://github.com/federico-app/godusage/commit/c32fec98054281ad6ccfc7a825fb94845f131b9f) Render Claude usage through a typed ClaudeUsageReading (#173) by @andreaAppload
+- [180f2fc](https://github.com/federico-app/godusage/commit/180f2fcc3852295559ccc5e8065fca4d76036084) Keep Claude usage pacing across relaunches (#172) by @andreaAppload
+- [e252701](https://github.com/federico-app/godusage/commit/e25270124213322f944d36f2e7c463f6825ee452) Add Claude usage sync endpoint for teammates on one account (#174) by @andreaAppload
+
 ## v1.12.4
 
 ### Bug Fixes
