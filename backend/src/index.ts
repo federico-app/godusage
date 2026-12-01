@@ -18,6 +18,7 @@ import {
   updateTeam,
 } from "./routes/teams";
 import { deleteDevice, listDevices, putDeviceUsage } from "./routes/usage";
+import { syncClaudeUsageRoute } from "./routes/claudeUsageSync";
 import { createChallenge, deleteChallenge, listChallenges } from "./routes/challenges";
 import { addReaction, removeReaction } from "./routes/social";
 import { getPlanHistory, getPlans, getPlanUsageReport, putClaimDismissal, putPlans, putHiddenAccount } from "./routes/plans";
@@ -88,6 +89,7 @@ const ROUTES: Route[] = [
   route("GET", "/v1/devices", listDevices),
   route("PUT", "/v1/devices/:deviceID/usage", putDeviceUsage),
   route("DELETE", "/v1/devices/:deviceID", deleteDevice),
+  route("POST", "/v1/claude-usage/sync", syncClaudeUsageRoute),
   route("GET", "/", homePage),
   route("GET", "/privacy", privacyPage),
   route("GET", "/terms", termsPage),

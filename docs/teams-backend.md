@@ -30,9 +30,10 @@ The backend used to run as a Cloudflare Worker on D1. D1's free plan (5M rows re
 - **Working hours and time zone:** each member's working days and hours in each team if they set them (`team_work_schedules`, one per member per team, removed when they leave the team), and the IANA time zone their Mac sent with its latest upload (`users.time_zone`), for Live Pace.
 - **Claim dismissals:** the inferred claimed resets a team's owners marked as not a reset (`quota_claim_dismissals`: provider, account fingerprint, the window's reset, the claim's span (the last reading before the drop and the first after it), who marked it), per team, removed with the team and once the window is older than the 13 months of quota history (see **Not a reset** under [API](#api)).
 - **Quota readings:** each Mac's readings of its accounts' open weekly windows (`quota_readings`: account fingerprint, the window's reset, when it was read, the share used so far with every claimed reset's share included), kept 36 hours, for Live Pace's pace of the last working hour.
+- **Claude usage sync:** for each Mac and Claude account fingerprint, its latest Claude usage reading (each limit window's share and reset time, extra-usage spend and cap), its latest reset-grant status, and the lease and rate-limit block of [Claude usage sync](#claude-usage-sync) (`claude_usage_sync`). Teammates whose app reports the same Claude account fingerprint see it (the server can't verify that they use the account, so teammates are trusted). Rows no Mac touched for 8 days are deleted; signing out of the Mac removes its rows.
 - **Spend pulses:** for each Mac, how much its spend grew in each five-minute window of the last seven days (growth between two uploads spread over the time between them), for [momentum](#momentum). The full history is kept: each upload replaces only the days in its window. No credentials, logs, prompts, project names, or account ids.
 
-Deleting an account deletes its sessions, Macs, usage, memberships, and the teams it owns.
+Deleting an account deletes its sessions, Macs, usage, Claude usage sync rows, memberships, and the teams it owns.
 
 ## How usage is combined
 
@@ -48,6 +49,22 @@ An account entry may carry `account`, an anonymous fingerprint of the provider a
 A member can leave one of their accounts out of a team (a personal Claude plan beside the work one). The Mac sends that account as its own provider entry, with `split: true` and the account's fingerprint in `account`, and lists it in `excludedAccounts` with each team it is left out of. Usage rows keep the entry's `slot`: the fingerprint for a split entry, `''` for the provider's folded accounts. In a team the account is left out of, `src/teamUsage.ts` drops the member's rows with that slot and the fingerprint from shared-account detection, the ⚡ skips its pulses (kept per slot), and the Plans report skips its quota windows. Other teams count it as usual. A member's exclusion counts from any of their Macs. Changing exclusions drops the uploader's teams' cached results, so boards follow at once.
 
 The server keeps a small list of which fingerprints each user has uploaded, so finding shared accounts doesn't read anyone's usage history.
+
+## Claude Usage Sync
+
+Anthropic rate-limits its usage endpoint per Claude account, and up to six teammates may share one. So before calling it, a Mac asks `POST /v1/claude-usage/sync` (`src/claudeUsageSync.ts`), and reports what its last call returned. Only one Mac per account then calls Anthropic about every 15 minutes; the others reuse its reading.
+
+- **Who shares:** the caller's own Macs and the Macs of anyone sharing a team with them whose app reports the same account fingerprint. The server can't verify that a Mac really uses the account, so teammates are trusted. Membership alone counts, even for an account left out of the team. Leaving the team stops the sharing at once.
+- **Reports:** `ok` stores the reading, taken `ageSeconds` ago (0–600, default 0, for a report the app retried late), and clears the peers' rate-limit blocks set before that time. A newer block stays. `rateLimited` blocks the account for `retryAfterSeconds`, counted up to an hour (5 minutes without it), × 1.5 for the second 429 in a row and × 2 from the third. A block lasts at least a minute and at most 2 hours. `failed` makes peers wait a minute.
+- **Decision**, per account under one Postgres advisory lock, so of many simultaneous callers exactly one fetches:
+  1. A block in force → `wait` until it ends, whatever the intent.
+  2. A reading just reported → `use`.
+  3. A fresh reading (under 15 minutes less 30 seconds old, with no window that reset between the reading and now) and intent `auto` → `use`. `manual` and `afterClaim` skip it.
+  4. After a `failed` report → `wait` a minute.
+  5. Another Mac holds a lease and intent `auto` → `wait` until it ends.
+  6. Otherwise `fetch`: this Mac holds a 2-minute lease. `checkGrants` asks it to read the reset grants too when the newest status is missing or an hour old, or after a claim.
+
+Every answer carries the newest reading and grant status the caller may see, so a waiting Mac can show something.
 
 ## Caching
 
@@ -138,7 +155,10 @@ All routes are JSON under `/v1`. Authenticated routes take `Authorization: Beare
 | `POST /v1/invites/:code/accept` | Join the team. Joining again is a no-op. |
 | `GET /v1/devices` | My Macs that have uploaded usage. |
 | `PUT /v1/devices/:id/usage` | Replace this Mac's usage (see below). The response carries `partialUploads: true`; the app sends partial uploads only to a server that says so. |
-| `DELETE /v1/devices/:id` | Remove a Mac and its usage. |
+| `DELETE /v1/devices/:id` | Remove a Mac, its usage, and its Claude usage sync rows. |
+| `POST /v1/claude-usage/sync` | Macs only (a paired session gets 403); body at most 16 KB (413). `{ deviceID, account, intent: "auto" \| "manual" \| "afterClaim", report }` → `{ serverNow, action: "use" \| "wait" \| "fetch", reading, observedAt, grants, grantsCheckedAt, blockedUntil, retryAt, checkGrants }`. See [Claude usage sync](#claude-usage-sync) and below. |
+
+Claude usage sync body: `account` is the Claude account fingerprint (64 lowercase hex). `report` is null or `{ outcome: "ok" | "rateLimited" | "failed", reading, grants, retryAfterSeconds }`; `ok` needs `reading`. `reading` is `{ schema: 1, windows: [{ key, percent, resetsAt }], extraUsage: { usedCents, monthlyLimitCents } | null }`: at most 8 windows, `key` a plain window name (`five_hour`, `seven_day`, …, lowercase, at most 40 characters) or `weekly_scoped:<Model>`, `percent` 0–1000, `resetsAt` null or from an hour ago to 8 days ahead, cents whole and at most 10⁹. `grants` is null (not checked) or `{ checked: true, status }`, where `status` is Anthropic's reset-grant block as the Mac read it, `{ eligible, grants: [{ id, resets_left, ends_at, clears }], next_grant_id }` (at most 20 grants, ids at most 128 characters, `clears` at most 8 names of at most 40, `ends_at` at most 400 days ahead), or null when the account isn't in the program. Grants are stored with any outcome. `retryAfterSeconds` is 0–86400 or null. `ageSeconds` (optional) is 0–600. Anything malformed is refused with 400 and nothing is stored. **Export My Data** includes the rows.
 
 Upload body (`PUT /v1/devices/:id/usage`, at most 512 KB):
 
