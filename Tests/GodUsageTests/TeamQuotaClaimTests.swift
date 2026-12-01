@@ -180,6 +180,16 @@ final class TeamQuotaClaimTests: XCTestCase {
         XCTAssertEqual(log.windows.first?.used, 95)
     }
 
+    func testAGlitchUndoneLaterTheSameDayDoesNotLeaveTheDayAboveTheWeek() throws {
+        var log = TeamQuotaLog()
+        record(&log, reading(16, at: -3))
+        record(&log, reading(10, at: -2))
+        XCTAssertEqual(log.windows.first?.days, [TeamQuotaLog.Day(day: "2026-10-05", percent: 26)], "read as a claim: 16 + 10")
+        record(&log, reading(16, at: 0))
+        XCTAssertEqual(log.windows.first?.claims, [])
+        XCTAssertEqual(log.windows.first?.days, [TeamQuotaLog.Day(day: "2026-10-05", percent: 16)])
+    }
+
     func testMergingACardsPerMacCopyPutsItsOldShareBeforeTheClaim() throws {
         var log = TeamQuotaLog()
         let perDevice = { (reading: TeamQuotaReading) in "dev-\(reading.cardID)" }
