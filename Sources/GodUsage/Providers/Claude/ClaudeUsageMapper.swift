@@ -21,22 +21,27 @@ enum ClaudeUsageMapper {
     static let weeklyPeriodMs = MetricPeriod.weekMs
 
     static func mapUsageResponse(_ response: HTTPResponse, credentials: ClaudeOAuth, now: Date = Date()) throws -> ClaudeMappedUsage {
+        mappedUsage(try usageReading(response), credentials: credentials)
+    }
+
+    /// The typed reading of a `/api/oauth/usage` response, the form shared with teammates.
+    static func usageReading(_ response: HTTPResponse) throws -> ClaudeUsageReading {
         try ProviderAuthRetry.requireSuccess(
             response,
             authExpired: ClaudeAuthError.loginRenewalRequired,
             requestFailed: { ClaudeUsageError.requestFailed($0) }
         )
-
         guard let body = ProviderParse.jsonObject(response.body) else {
             throw ClaudeUsageError.invalidResponse
         }
+        return ClaudeUsageReading(body: body)
+    }
 
-        // One rendering path: live reads and readings shared from other Macs both go through `lines()`.
-        let lines = ClaudeUsageReading(body: body).lines()
-
-        return ClaudeMappedUsage(
+    /// One rendering path: live reads and readings shared from other Macs both go through `lines()`.
+    static func mappedUsage(_ reading: ClaudeUsageReading, credentials: ClaudeOAuth) -> ClaudeMappedUsage {
+        ClaudeMappedUsage(
             plan: formatPlan(subscriptionType: credentials.subscriptionType, rateLimitTier: credentials.rateLimitTier),
-            lines: lines
+            lines: reading.lines()
         )
     }
 
