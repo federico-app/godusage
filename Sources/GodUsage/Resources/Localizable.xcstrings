@@ -101,6 +101,22 @@
         }
       }
     },
+    "%@ %lld resets claimed" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ %2$lld resets claimed"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$lld reset richiesti"
+          }
+        }
+      }
+    },
     "%@ (Owner)" : {
       "localizations" : {
         "it" : {
@@ -126,6 +142,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ / mese · %@"
+          }
+        }
+      }
+    },
+    "%@ 1 reset claimed" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 1 reset richiesto"
           }
         }
       }
@@ -399,6 +425,23 @@
         }
       }
     },
+    "%@ from %@" : {
+      "comment" : "A plan change inside a billing cycle, e.g. Max 20× from Sep 1",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ from %2$@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ con decorrenza %2$@"
+          }
+        }
+      }
+    },
     "%@ gave you %@." : {
       "localizations" : {
         "en" : {
@@ -438,6 +481,38 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ tra %@"
+          }
+        }
+      }
+    },
+    "%@ in %lld weeks: the limit buys less usage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in %2$lld weeks: the limit buys less usage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ in %2$lld settimane: il limite vale meno utilizzo"
+          }
+        }
+      }
+    },
+    "%@ in %lld weeks: the limit buys more usage" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ in %2$lld weeks: the limit buys more usage"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ in %2$lld settimane: il limite vale più utilizzo"
           }
         }
       }
@@ -642,7 +717,7 @@
       }
     },
     "%@ of %@" : {
-      "comment" : "A week's use against its capacity after a claimed limit reset, e.g. 135% of 200%",
+      "comment" : "A week's use against its capacity after a claimed limit reset, e.g. 135% of 200%\nValue per dollar of a billing cycle and what it cost, e.g. 23.8× of $142\nWeekly limits a billing cycle used of those it had, e.g. 2.9 of 4.4",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -665,6 +740,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ di %@ oggi"
+          }
+        }
+      }
+    },
+    "%@ of %@%%" : {
+      "comment" : "A week's use against its capacity after a claimed limit reset, e.g. 135% of 200%",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ of %2$@%%"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ su %2$@%%"
           }
         }
       }
@@ -1031,6 +1123,17 @@
         }
       }
     },
+    "%@ · so far" : {
+      "comment" : "Usage Report: today's date, not over yet",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ · finora"
+          }
+        }
+      }
+    },
     "%@ · spending fast, level %lld of 3" : {
       "comment" : "Member momentum for VoiceOver: the spend in the last hour, then the level",
       "localizations" : {
@@ -1092,6 +1195,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ — rischiano di restare in gran parte inutilizzati in questo ciclo."
+          }
+        }
+      }
+    },
+    "%@%@ pts" : {
+      "comment" : "Percentage points above or below the daily pace, e.g. +2 pts",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@%2$@ pts"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@%2$@ pt"
           }
         }
       }
@@ -1993,7 +2113,7 @@
       }
     },
     "%lld of %lld" : {
-      "comment" : "Sessions at the limit out of all sessions, e.g. 2 of 14",
+      "comment" : "5-hour sessions that hit the limit of those in the week, e.g. 3 of 14\nSessions at the limit out of all sessions, e.g. 2 of 14",
       "localizations" : {
         "it" : {
           "stringUnit" : {
@@ -2315,6 +2435,16 @@
         }
       }
     },
+    "(pace %@)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "(ritmo %@)"
+          }
+        }
+      }
+    },
     "+%@ last hour" : {
       "comment" : "Spend in the last hour, under a member's bar.",
       "localizations" : {
@@ -2414,6 +2544,16 @@
         }
       }
     },
+    "A billing cycle runs from one renewal to the day before the next. Weekly limits used adds up each day's share of the weekly limit in the cycle so far; available is the cycle's days ÷ 7. Value per dollar uses what the cycle costs, each price for the days it applies, and the current cycle's projection." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un ciclo di fatturazione va da un rinnovo al giorno prima del successivo. I limiti settimanali usati sommano la quota del limite settimanale usata ogni giorno del ciclo finora; i disponibili sono i giorni del ciclo ÷ 7. Il valore per dollaro usa il costo del ciclo, ogni prezzo per i giorni in cui vale, e la proiezione del ciclo in corso."
+          }
+        }
+      }
+    },
     "A former member" : {
       "comment" : "A reaction giver who left the team",
       "localizations" : {
@@ -2489,12 +2629,42 @@
         }
       }
     },
+    "API Value" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valore API"
+          }
+        }
+      }
+    },
+    "API value on pace this cycle" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "valore API previsto in questo ciclo"
+          }
+        }
+      }
+    },
     "API value so far" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "valore API finora"
+          }
+        }
+      }
+    },
+    "API value, last %lld days" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "valore API, ultimi %lld giorni"
           }
         }
       }
@@ -3125,6 +3295,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Migliore efficienza"
+          }
+        }
+      }
+    },
+    "Billing Cycle" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ciclo di fatturazione"
           }
         }
       }
@@ -5087,6 +5267,16 @@
         }
       }
     },
+    "Full Limit Worth" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valore del limite pieno"
+          }
+        }
+      }
+    },
     "GODUSAGE WRAPPED" : {
       "shouldTranslate" : false
     },
@@ -7036,6 +7226,16 @@
         }
       }
     },
+    "No usage report yet. Each Mac records the share it sees of the weekly limit." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ancora nessun report di utilizzo. Ogni Mac registra la quota che vede del limite settimanale."
+          }
+        }
+      }
+    },
     "No week read yet. Each Mac records the share it sees of the weekly limit." : {
       "localizations" : {
         "it" : {
@@ -8466,6 +8666,16 @@
         }
       }
     },
+    "Report Period" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Periodo del report"
+          }
+        }
+      }
+    },
     "Requests" : {
       "extractionState" : "manual",
       "generatesSymbol" : false,
@@ -9072,6 +9282,16 @@
         }
       }
     },
+    "Sessions at Limit" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sessioni al limite"
+          }
+        }
+      }
+    },
     "Sessions at the limit" : {
       "localizations" : {
         "it" : {
@@ -9129,6 +9349,26 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Condividi Wrapped"
+          }
+        }
+      }
+    },
+    "Share of Weekly Limit" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quota del limite settimanale"
+          }
+        }
+      }
+    },
+    "Share of weekly limit: the growth of the weekly share since the day before, averaged over the plan's accounts (~ estimated: no Mac read the window that day). API value: the covered members' usage that day at API prices. Full limit worth = API value ÷ share × 100; it's left out under 5% and greyed for today, where the ratio is noisy." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quota del limite settimanale: la crescita della quota settimanale rispetto al giorno prima, in media sugli account del piano (~ stimata: quel giorno nessun Mac ha letto la finestra). Valore API: l'utilizzo dei membri coperti quel giorno a prezzi API. Valore del limite pieno = valore API ÷ quota × 100; è omesso sotto il 5% e in grigio per oggi, dove il rapporto è poco affidabile."
           }
         }
       }
@@ -11616,6 +11856,16 @@
         }
       }
     },
+    "Usage Report" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Report di utilizzo"
+          }
+        }
+      }
+    },
     "Usage Suggestions" : {
       "localizations" : {
         "it" : {
@@ -11834,6 +12084,16 @@
         }
       }
     },
+    "Value per Dollar" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Valore per dollaro"
+          }
+        }
+      }
+    },
     "Very fast" : {
       "comment" : "Member momentum level 3 of 3: spending very fast",
       "localizations" : {
@@ -11983,6 +12243,26 @@
         }
       }
     },
+    "Weekly Limit Used" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limite settimanale usato"
+          }
+        }
+      }
+    },
+    "Weekly Limits Used" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Limiti settimanali usati"
+          }
+        }
+      }
+    },
     "Weekly Team Recap" : {
       "localizations" : {
         "it" : {
@@ -12001,6 +12281,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Utilizzo settimanale"
+          }
+        }
+      }
+    },
+    "Weekly Window" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Finestra settimanale"
           }
         }
       }
@@ -12045,6 +12335,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Benvenuto in GodUsage"
+          }
+        }
+      }
+    },
+    "What A Full Weekly Limit Is Worth" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quanto vale un limite settimanale pieno"
           }
         }
       }
@@ -12097,6 +12397,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Raggiungerà il limite"
+          }
+        }
+      }
+    },
+    "Windows run reset to reset, like Weekly History; API value counts their calendar days. After a claimed reset a week counts its use against its capacity (135% of 200%), and its full limit worth divides by the 135% used. A falling full limit worth means the same share of the limit buys less usage: a tighter limit or pricier models." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le finestre vanno da un reset all'altro, come nello Storico settimanale; il valore API conta i loro giorni di calendario. Dopo un reset richiesto una settimana conta l'uso sulla sua capacità (135% su 200%), e il valore del limite pieno divide per il 135% usato. Se il valore del limite pieno scende, la stessa quota del limite vale meno utilizzo: un limite più stretto o modelli più cari."
           }
         }
       }
@@ -12489,6 +12799,36 @@
         }
       }
     },
+    "a full limit is worth, last week" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vale un limite pieno, settimana scorsa"
+          }
+        }
+      }
+    },
+    "a full weekly limit is worth" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vale un limite settimanale pieno"
+          }
+        }
+      }
+    },
+    "a full weekly limit is worth at API prices" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vale un limite settimanale pieno a prezzi API"
+          }
+        }
+      }
+    },
     "about %@%%" : {
       "comment" : "An estimated percentage, e.g. about 19.5%",
       "localizations" : {
@@ -12510,12 +12850,42 @@
         }
       }
     },
+    "avg API value per week" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "valore API medio a settimana"
+          }
+        }
+      }
+    },
     "avg peak %@%%" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "picco medio %@%%"
+          }
+        }
+      }
+    },
+    "avg share per working day (pace %@%%)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "quota media per giorno lavorativo (ritmo %@%%)"
+          }
+        }
+      }
+    },
+    "avg weekly limit used (closed weeks)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limite settimanale medio usato (settimane chiuse)"
           }
         }
       }
@@ -12538,6 +12908,22 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "budget %@"
+          }
+        }
+      }
+    },
+    "current · day %lld of %lld" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "current · day %1$lld of %2$lld"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "in corso · giorno %1$lld su %2$lld"
           }
         }
       }
@@ -12751,6 +13137,16 @@
         }
       }
     },
+    "no older week yet" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ancora nessuna settimana precedente"
+          }
+        }
+      }
+    },
     "no reading" : {
       "comment" : "A day with no usage reading",
       "localizations" : {
@@ -12855,6 +13251,17 @@
         }
       }
     },
+    "open · resets %@" : {
+      "comment" : "Usage Report: the week still running and when its limit resets",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aperta · reset %@"
+          }
+        }
+      }
+    },
     "over $5" : {
       "comment" : "Member momentum reason: spent over $5 in the last hour",
       "localizations" : {
@@ -12883,6 +13290,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "picco %@"
+          }
+        }
+      }
+    },
+    "per 1% of the weekly limit" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "per 1% del limite settimanale"
           }
         }
       }
@@ -13098,6 +13515,17 @@
         }
       }
     },
+    "today" : {
+      "comment" : "Usage Report: today is not over, so it has no pace difference yet",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "oggi"
+          }
+        }
+      }
+    },
     "today at %@" : {
       "comment" : "Deadline time later today",
       "localizations" : {
@@ -13203,12 +13631,78 @@
         }
       }
     },
+    "vs Pace (%@%%)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "vs ritmo (%@%%)"
+          }
+        }
+      }
+    },
+    "week of %@" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "settimana con inizio %@"
+          }
+        }
+      }
+    },
+    "weekly limit used vs API value" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limite settimanale usato vs valore API"
+          }
+        }
+      }
+    },
+    "weekly limits used this cycle" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limiti settimanali usati in questo ciclo"
+          }
+        }
+      }
+    },
+    "weekly limits used this cycle (pace %@)" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "limiti settimanali usati in questo ciclo (ritmo %@)"
+          }
+        }
+      }
+    },
     "yesterday" : {
       "localizations" : {
         "it" : {
           "stringUnit" : {
             "state" : "translated",
             "value" : "ieri"
+          }
+        }
+      }
+    },
+    "you pay per weekly limit (%@ ÷ %@)" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "you pay per weekly limit (%1$@ ÷ %2$@)"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "paghi per limite settimanale (%1$@ ÷ %2$@)"
           }
         }
       }

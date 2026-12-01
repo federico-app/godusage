@@ -10,7 +10,7 @@ import { perDeviceAccounts, planDaily, planSessions, type PlanDaily, type PlanSe
 import { planBudget, type AccountWeek, type PlanBudget } from "./quotaHistory";
 import { planPace, type PaceContext, type PlanPace } from "./livePace";
 import { daysBetween } from "./stats";
-import { teamUsage } from "./teamUsage";
+import { teamUsage, type TeamUsage } from "./teamUsage";
 import { addDays } from "./usagePayload";
 import { isWorkingDay, workingDaysBetween, type WorkingDays } from "./workingDays";
 
@@ -219,23 +219,52 @@ function renewalIn(year: number, month: number, day: number): string {
   return new Date(Date.UTC(year, month, Math.min(day, last))).toISOString().slice(0, 10);
 }
 
+/** The billing cycle (renewal to the day before the next) that contains `day`. */
+export function cycleContaining(renewalDay: number, day: string): { from: string; to: string } {
+  const year = Number(day.slice(0, 4));
+  const month = Number(day.slice(5, 7)) - 1;
+  const thisMonth = renewalIn(year, month, renewalDay);
+  const from = thisMonth <= day ? thisMonth : renewalIn(year, month - 1, renewalDay);
+  const next = renewalIn(Number(from.slice(0, 4)), Number(from.slice(5, 7)), renewalDay);
+  return { from, to: addDays(next, -1) };
+}
+
 /** The billing cycle that contains `today`. */
 export function currentCycle(renewalDay: number, today: string, workingDays: WorkingDays): Cycle {
-  const year = Number(today.slice(0, 4));
-  const month = Number(today.slice(5, 7)) - 1;
-  const thisMonth = renewalIn(year, month, renewalDay);
-  const from = thisMonth <= today ? thisMonth : renewalIn(year, month - 1, renewalDay);
-  const fromMonth = Number(from.slice(5, 7)) - 1;
-  const fromYear = Number(from.slice(0, 4));
-  const next = renewalIn(fromYear, fromMonth + 1, renewalDay);
-  const to = addDays(next, -1);
-  const daysTotal = daysBetween(from, next);
+  const { from, to } = cycleContaining(renewalDay, today);
+  const daysTotal = daysBetween(from, to) + 1;
   const daysElapsed = daysBetween(from, today) + 1;
   return {
     from, to, daysElapsed, daysTotal, daysLeft: daysTotal - daysElapsed,
     workingDaysElapsed: workingDaysBetween(from, today, workingDays),
     workingDaysLeft: workingDaysBetween(addDays(today, 1), to, workingDays),
   };
+}
+
+/**
+ * Each plan's value per day: its covered members' usage of its provider at API prices, counted like
+ * the leaderboard (shared accounts once). A shared account counts when any member who shares it is
+ * covered. Several plans of one provider that cover a day's usage split it by what each costs that
+ * day. Returns one map (day → USD, unrounded) per plan, in the order of `plans`; days without value
+ * are absent. `planReports` and the usage report (see usageReport.ts) both read value from here.
+ */
+export function planDayValues(plans: PlanRow[], usage: Pick<TeamUsage, "days" | "sharedDays" | "sharedMembers">): Map<string, number>[] {
+  const sharers = new Map<string, string[]>();
+  for (const row of usage.sharedMembers) sharers.set(row.account_key, [...(sharers.get(row.account_key) ?? []), row.user_id]);
+  const days = [
+    ...usage.days.map((row) => ({ ...row, users: [row.user_id] })),
+    ...usage.sharedDays.map((row) => ({ ...row, users: sharers.get(row.account_key) ?? [] })),
+  ];
+  return plans.map((plan) => {
+    const values = new Map<string, number>();
+    for (const row of days) {
+      if (row.provider !== plan.provider || !row.users.some((user) => covers(plan, user))) continue;
+      const sharing = plans.filter((other) => other.provider === plan.provider && row.users.some((user) => covers(other, user)));
+      const cost = sharing.reduce((total, other) => total + termsOn(other, row.day).monthlyCostUSD, 0);
+      values.set(row.day, (values.get(row.day) ?? 0) + (row.cost * termsOn(plan, row.day).monthlyCostUSD) / cost);
+    }
+    return values;
+  });
 }
 
 /**
@@ -266,27 +295,18 @@ export async function planReports(
     teamUsage(db, teamID, earliest, today, { models: false }),
     teamQuotaWindows(db, teamID, earliest),
   ]);
-  const sharers = new Map<string, string[]>();
-  for (const row of usage.sharedMembers) sharers.set(row.account_key, [...(sharers.get(row.account_key) ?? []), row.user_id]);
-  const days = [
-    ...usage.days.map((row) => ({ ...row, users: [row.user_id] })),
-    ...usage.sharedDays.map((row) => ({ ...row, users: sharers.get(row.account_key) ?? [] })),
-  ];
+  const dayValues = planDayValues(plans, usage);
 
   return plans.map((plan, index) => {
     const cycle = cycles[index]!;
     const periods = cyclePeriods(plan, cycle.from, cycle.to);
     const values = periods.map(() => 0);
     let workingValue = 0;
-    for (const row of days) {
-      if (row.provider !== plan.provider || row.day < cycle.from || row.day > today || !row.users.some((user) => covers(plan, user))) continue;
-      // Split the day's usage between the plans of the provider that cover it, by that day's prices.
-      const sharing = plans.filter((other) => other.provider === plan.provider && row.users.some((user) => covers(other, user)));
-      const cost = sharing.reduce((total, other) => total + termsOn(other, row.day).monthlyCostUSD, 0);
-      const period = periods.findIndex((stretch) => row.day >= stretch.from && row.day <= stretch.to);
-      const share = (row.cost * termsOn(plan, row.day).monthlyCostUSD) / cost;
+    for (const [day, share] of dayValues[index]!) {
+      if (day < cycle.from || day > today) continue;
+      const period = periods.findIndex((stretch) => day >= stretch.from && day <= stretch.to);
       values[period] = values[period]! + share;
-      if (isWorkingDay(row.day, workingDays)) workingValue += share;
+      if (isWorkingDay(day, workingDays)) workingValue += share;
     }
     const value = values.reduce((sum, amount) => sum + amount, 0);
     const periodCost = (stretch: { monthlyCostUSD: number; days: number }) => (stretch.monthlyCostUSD * stretch.days) / cycle.daysTotal;
@@ -339,6 +359,6 @@ function withPace(budget: PlanBudget | null, pace: () => PlanPace | null): (Plan
   return budget === null ? null : { ...budget, pace: pace() };
 }
 
-function round2(value: number): number {
+export function round2(value: number): number {
   return Math.round(value * 100) / 100;
 }

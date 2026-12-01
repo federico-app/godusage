@@ -55,6 +55,9 @@ protocol TeamsAPI: Sendable {
     func setPlanAccountHidden(token: String, teamID: String, planID: String, account: String, hidden: Bool, today: String) async throws -> TeamPlansReport
     /// The plans' last `weeks` calendar weeks of quota use.
     func planHistory(token: String, teamID: String, today: String, weeks: Int) async throws -> TeamPlanHistory
+    /// The Claude and Codex plans' share of the weekly limit used against their API value: the last
+    /// `days` days, `weeks` weekly windows and `cycles` billing cycles.
+    func planUsageReport(token: String, teamID: String, today: String, days: Int, weeks: Int, cycles: Int) async throws -> TeamPlanUsageReport
     func schedules(token: String, teamID: String) async throws -> TeamSchedules
     func saveSchedule(token: String, teamID: String, userID: String, schedule: TeamSchedule?) async throws
     /// A one-time code the iPhone app trades for a session of this account (shown as a QR code).
@@ -276,6 +279,12 @@ struct TeamsAPIClient: TeamsAPI {
 
     func planHistory(token: String, teamID: String, today: String, weeks: Int) async throws -> TeamPlanHistory {
         try await send("GET", "/v1/teams/\(escaped(teamID))/plans/history?today=\(escaped(today))&weeks=\(weeks)", token: token)
+    }
+
+    func planUsageReport(token: String, teamID: String, today: String, days: Int, weeks: Int, cycles: Int) async throws -> TeamPlanUsageReport {
+        try await send(
+            "GET", "/v1/teams/\(escaped(teamID))/plans/usage-report?today=\(escaped(today))&days=\(days)&weeks=\(weeks)&cycles=\(cycles)", token: token
+        )
     }
 
     func createPairingCode(token: String) async throws -> PairingCode {

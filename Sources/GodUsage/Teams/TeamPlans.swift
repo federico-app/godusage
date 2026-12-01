@@ -214,6 +214,11 @@ final class TeamPlansStore {
     /// Loaded when a plan's Weekly History is first opened, and again with each report load.
     private(set) var historyByTeam: [String: TeamPlanHistory] = [:]
     private(set) var historyErrorByTeam: [String: String] = [:]
+    /// Loaded when a plan's Usage Report is first opened, and again with each report load.
+    private(set) var usageReportByTeam: [String: TeamPlanUsageReport] = [:]
+    private(set) var usageReportErrorByTeam: [String: String] = [:]
+    /// The Usage Report's last picked view, for this session.
+    var usageReportPeriod: TeamPlanUsageReport.Period = .week
     private(set) var errorMessage: String?
     private(set) var isSaving = false
     /// Every member's working hours, per team, for Settings → Teams → Members (see TeamSchedules.swift).
@@ -291,6 +296,7 @@ final class TeamPlansStore {
             errorMessage = error.localizedDescription
         }
         if historyByTeam[teamID] != nil { await loadHistory(teamID: teamID) }
+        await reloadUsageReportIfLoaded(teamID: teamID)
     }
 
     func history(teamID: String) -> TeamPlanHistory? { historyByTeam[teamID] }
@@ -305,6 +311,29 @@ final class TeamPlansStore {
         } catch {
             AppLog.error(.teams, "loading team plan history failed: \(error.localizedDescription)")
             historyErrorByTeam[teamID] = error.localizedDescription
+        }
+    }
+
+    func usageReport(teamID: String) -> TeamPlanUsageReport? { usageReportByTeam[teamID] }
+
+    /// Refreshes the usage report only once it has been opened, so a closed section costs no request.
+    private func reloadUsageReportIfLoaded(teamID: String) async {
+        if usageReportByTeam[teamID] != nil { await loadUsageReport(teamID: teamID) }
+    }
+    func usageReportError(teamID: String) -> String? { usageReportErrorByTeam[teamID] }
+
+    /// The Claude and Codex plans' Usage Report: their last days, weeks and billing cycles.
+    func loadUsageReport(teamID: String) async {
+        guard let token = teams.sessionToken else { return }
+        do {
+            usageReportByTeam[teamID] = try await api.planUsageReport(
+                token: token, teamID: teamID, today: teams.localToday(),
+                days: TeamPlanUsageReport.defaultDays, weeks: TeamPlanUsageReport.defaultWeeks, cycles: TeamPlanUsageReport.defaultCycles
+            )
+            usageReportErrorByTeam[teamID] = nil
+        } catch {
+            AppLog.error(.teams, "loading team plan usage report failed: \(error.localizedDescription)")
+            usageReportErrorByTeam[teamID] = error.localizedDescription
         }
     }
 
@@ -327,6 +356,8 @@ final class TeamPlansStore {
                 token: token, teamID: teamID, plans: plans, workingDays: workingDays, today: teams.localToday()
             )
             errorMessage = nil
+            // Saving gives the plans new ids and may rename them: refresh the report they match against.
+            await reloadUsageReportIfLoaded(teamID: teamID)
             return true
         } catch {
             AppLog.warn(.teams, "saving team plans failed: \(error.localizedDescription)")
@@ -347,6 +378,7 @@ final class TeamPlansStore {
             )
             errorMessage = nil
             await refreshPaces()
+            await reloadUsageReportIfLoaded(teamID: teamID)
             return true
         } catch {
             AppLog.error(.teams, "\(hidden ? "hiding" : "showing") a plan account failed: \(error.localizedDescription)")
