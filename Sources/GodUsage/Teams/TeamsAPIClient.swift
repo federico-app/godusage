@@ -53,6 +53,8 @@ protocol TeamsAPI: Sendable {
     func savePlans(token: String, teamID: String, plans: [TeamPlan], workingDays: [Int]?, today: String) async throws -> TeamPlansReport
     /// Hides one account from a plan's quota figures, or shows it again. Owners only.
     func setPlanAccountHidden(token: String, teamID: String, planID: String, account: String, hidden: Bool, today: String) async throws -> TeamPlansReport
+    /// Marks a claimed reset the Macs inferred as not a reset for the team, or counts it again. Owners only.
+    func setPlanClaimDismissed(token: String, teamID: String, claim: TeamPlanClaimRef, dismissed: Bool, today: String) async throws -> TeamPlansReport
     /// The plans' last `weeks` calendar weeks of quota use.
     func planHistory(token: String, teamID: String, today: String, weeks: Int) async throws -> TeamPlanHistory
     /// The Claude and Codex plans' share of the weekly limit used against their API value: the last
@@ -256,6 +258,18 @@ struct TeamsAPIClient: TeamsAPI {
         }
         let path = "/v1/teams/\(escaped(teamID))/plans/\(escaped(planID))/hidden-accounts?today=\(escaped(today))\(timeZoneQuery)"
         return try await send("PUT", path, token: token, body: Body(account: account, hidden: hidden))
+    }
+
+    func setPlanClaimDismissed(token: String, teamID: String, claim: TeamPlanClaimRef, dismissed: Bool, today: String) async throws -> TeamPlansReport {
+        struct Body: Encodable {
+            var provider: String
+            var account: String
+            var windowEndsAt: String
+            var at: String
+            var dismissed: Bool
+        }
+        let body = Body(provider: claim.provider, account: claim.account, windowEndsAt: claim.windowEndsAt, at: claim.at, dismissed: dismissed)
+        return try await send("PUT", "/v1/teams/\(escaped(teamID))/plans/claim-dismissals?today=\(escaped(today))\(timeZoneQuery)", token: token, body: body)
     }
 
     func schedules(token: String, teamID: String) async throws -> TeamSchedules {

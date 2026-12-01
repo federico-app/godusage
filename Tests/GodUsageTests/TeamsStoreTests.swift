@@ -499,6 +499,12 @@ final class FakeTeamsAPI: TeamsAPI, @unchecked Sendable {
         log.append("setPlanAccountHidden \(planID) \(account) \(hidden)")
         return plansResult
     }
+    var claimDismissalError: Error?
+    func setPlanClaimDismissed(token: String, teamID: String, claim: TeamPlanClaimRef, dismissed: Bool, today: String) async throws -> TeamPlansReport {
+        log.append("setPlanClaimDismissed \(claim.provider) \(claim.account) \(claim.windowEndsAt) \(claim.at) \(dismissed)")
+        if let claimDismissalError { throw claimDismissalError }
+        return plansResult
+    }
     var schedulesResult = TeamSchedules(defaultSchedule: .standard, canEditOthers: true, members: [])
     func schedules(token: String, teamID: String) async throws -> TeamSchedules { schedulesResult }
     func saveSchedule(token: String, teamID: String, userID: String, schedule: TeamSchedule?) async throws {

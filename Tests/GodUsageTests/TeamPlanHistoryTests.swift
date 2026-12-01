@@ -104,9 +104,9 @@ final class TeamPlanHistoryTests: XCTestCase {
         let budget = try JSONDecoder().decode(TeamPlanBudget.self, from: Data(json.utf8))
         XCTAssertEqual(budget.perAccount?.first?.account, "aaa")
         var report = plan(id: "p1")
-        XCTAssertFalse(TeamPlanAccountsButton.isShown(budget: budget, plan: report))
+        XCTAssertFalse(TeamPlanAccountsButton.isShown(budget: budget, plan: report, canEdit: true))
         report.hiddenAccounts = ["bbb"]
-        XCTAssertTrue(TeamPlanAccountsButton.isShown(budget: budget, plan: report), "one account left still lists the hidden one")
+        XCTAssertTrue(TeamPlanAccountsButton.isShown(budget: budget, plan: report, canEdit: true), "one account left still lists the hidden one")
         // Plural forms ("1 account") come from the catalog, which `swift test` has no app bundle for.
         XCTAssertEqual(TeamPlanAccountsButton.label(accounts: 2, hidden: 1), "2 accounts · 1 hidden")
         XCTAssertEqual(TeamPlanAccountsButton.label(accounts: 2, hidden: 0), "2 accounts")
@@ -128,6 +128,61 @@ final class TeamPlanHistoryTests: XCTestCase {
         XCTAssertTrue(saved)
         XCTAssertTrue(api.log.contains("setPlanAccountHidden p1 bbb true"))
         XCTAssertNotNil(store.report(teamID: "t1"))
+    }
+
+    func testOwnersMarkAnInferredResetAsNotAReset() async throws {
+        let json = """
+        {"todayPercent":5,"affordablePercent":21,"leftPercent":84,"workingDaysLeft":4,"resetsAt":"2026-12-04T09:00:00.000Z","accounts":1,
+         "perAccount":[{"people":["You"],"percent":21,"todayPercent":5,"resetsAt":"2026-12-04T09:00:00.000Z","perDevice":false,"account":"aaa",
+                        "claims":[{"at":"2026-12-01T10:20:00.000Z","percent":16,"recorded":false,"dismissed":true},
+                                  {"at":"2026-12-02T09:00:00.000Z","percent":40,"recorded":true,"dismissed":false}]}],
+         "days":[]}
+        """
+        let budget = try JSONDecoder().decode(TeamPlanBudget.self, from: Data(json.utf8))
+        let account = try XCTUnwrap(budget.perAccount?.first)
+        XCTAssertEqual(account.claims, [
+            .init(at: "2026-12-01T10:20:00.000Z", percent: 16, recorded: false, dismissed: true),
+            .init(at: "2026-12-02T09:00:00.000Z", percent: 40, recorded: true, dismissed: false),
+        ])
+        // One account, but with an inferred reset: the list opens for an owner, who can mark it; not for members.
+        XCTAssertTrue(TeamPlanAccountsButton.isShown(budget: budget, plan: plan(id: "p1"), canEdit: true))
+        XCTAssertFalse(TeamPlanAccountsButton.isShown(budget: budget, plan: plan(id: "p1"), canEdit: false))
+        // Only recorded claims: nothing to mark, so the list keeps its old visibility.
+        var recordedOnly = budget
+        recordedOnly.perAccount?[0].claims = [account.claims![1]]
+        XCTAssertFalse(TeamPlanAccountsButton.isShown(budget: recordedOnly, plan: plan(id: "p1"), canEdit: true))
+        let locale = Locale(identifier: "en_US")
+        XCTAssertTrue(TeamPlanAccountsButton.claimLine(account.claims![0], locale: locale).hasPrefix("Not a reset · "))
+        XCTAssertTrue(TeamPlanAccountsButton.claimLine(account.claims![0], locale: locale).hasSuffix(" · 16% before"))
+        XCTAssertTrue(TeamPlanAccountsButton.claimLine(account.claims![1], locale: locale).hasPrefix("↻ Reset Claimed "))
+
+        // Servers before claims send none; without the account key (members) nothing can be marked.
+        let old = try JSONDecoder().decode(TeamPlanBudget.self, from: Data(json.replacingOccurrences(of: "\"claims\"", with: "\"ignored\"").utf8))
+        XCTAssertNil(old.perAccount?.first?.claims)
+        var member = account
+        member.account = nil
+        XCTAssertNil(TeamPlanClaimRef(provider: "claude", account: member, claim: account.claims![0]))
+        let ref = try XCTUnwrap(TeamPlanClaimRef(provider: "claude", account: account, claim: account.claims![0]))
+
+        let api = FakeTeamsAPI()
+        let sessions = InMemoryTeamsSessionStore()
+        sessions.saved = TeamsSession(token: "s", user: TeamsUser(id: "u1", displayName: "Fede"))
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: "TeamPlanHistoryTests-\(UUID().uuidString)"))
+        let teams = TeamsStore(
+            api: api, sessionStore: sessions, signInProvider: FakeAppleSignIn(), historySources: { [] },
+            deviceID: { "device-0001" }, deviceName: "Mac", uploadDebounce: .zero, defaults: defaults
+        )
+        let store = TeamPlansStore(teams: teams, api: api, defaults: defaults)
+        let undone = await store.setClaimDismissed(teamID: "t1", claim: ref, dismissed: false)
+        XCTAssertTrue(undone)
+        XCTAssertTrue(api.log.contains("setPlanClaimDismissed claude aaa 2026-12-04T09:00:00.000Z 2026-12-01T10:20:00.000Z false"))
+        XCTAssertNotNil(store.report(teamID: "t1"))
+        XCTAssertNil(store.errorMessage)
+
+        api.claimDismissalError = TeamsAPIError(kind: .invalidRequest, message: "GodUsage claimed this reset, so it can't be marked as not a reset.")
+        let refused = await store.setClaimDismissed(teamID: "t1", claim: ref, dismissed: true)
+        XCTAssertFalse(refused)
+        XCTAssertNotNil(store.errorMessage)
     }
 
     private func week(_ percent: Double, days: [Double?], open: Bool = false, hits: Int = 0) -> TeamPlanHistory.Week {
