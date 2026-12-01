@@ -19,7 +19,8 @@ final class ClaudeAccountIsolationTests: XCTestCase {
         }
 
         let initial = await fixture.provider.refresh()
-        let limited = await fixture.provider.refresh()
+        // A click on refresh skips the 15-minute floor, so the second read reaches the 429.
+        let limited = await ProviderRefreshContext.$isManual.withValue(true) { await fixture.provider.refresh() }
         XCTAssertEqual(sessionUsage(initial), 25)
         XCTAssertEqual(sessionUsage(limited), 25)
 

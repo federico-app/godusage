@@ -49,7 +49,7 @@ final class ClaudeResetGrantsCadenceTests: XCTestCase {
         (http.requests.filter(\.isClaudeUsagePoll).count, http.requests.filter(\.isClaudeResetGrantsCheck).count)
     }
 
-    func testPlainUsageEveryRefreshAndResetGrantsHourly() async {
+    func testPlainUsageEveryFifteenMinutesAndResetGrantsHourly() async {
         let clock = CadenceClock(t0)
         let (provider, http) = makeProvider(clock: clock)
 
@@ -58,6 +58,11 @@ final class ClaudeResetGrantsCadenceTests: XCTestCase {
         XCTAssertTrue(http.requests.first?.isClaudeUsagePoll == true, "the bars come from the plain read")
 
         clock.set(t0.addingTimeInterval(5 * 60))
+        let held = await provider.refresh()
+        XCTAssertNotNil(held.line(label: "Session"), "inside the floor the last bars are served")
+        XCTAssertEqual(counts(http).usage, 1, "no usage call inside the 15-minute floor")
+
+        clock.set(t0.addingTimeInterval(15 * 60))
         let second = await provider.refresh()
         XCTAssertEqual(resets(second), 2, "the last answer is held between checks")
         XCTAssertEqual(counts(http).usage, 2)
