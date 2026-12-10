@@ -9,10 +9,14 @@ struct TeamHistorySource: Hashable, Sendable {
     var plan: String? = nil
     /// The card's limiting quota window and its session, for the Plans report.
     var quotas: [TeamQuotaReading] = []
+    /// The account's identity label ("email (Org Name)", `DefaultAccountObserver.claudeIdentityLabel`),
+    /// as Settings shows it; nil when unknown. A labeled Claude card goes up on its own with it.
+    var accountLabel: String? = nil
 }
 
 /// The body of `PUT /v1/devices/:id/usage`. Only totals leave the Mac: tokens and spend per day,
-/// per provider family, and per model. No account ids, card names, project names, or logs.
+/// per provider family, and per model, plus each Claude account's address (email and organization)
+/// so teammates see which account the spend came from. No account ids, card names, project names, or logs.
 struct TeamUsageUpload: Encodable, Hashable, Sendable {
     static let schema = "godusage.team-usage.v1"
 
@@ -73,9 +77,11 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
         /// The account's anonymous fingerprint: on account scope, so the team counts an account
         /// several members share once (omitted when unknown); on a split entry, the account it is.
         var account: String?
-        /// Set on one account sent apart from its provider's other accounts, because the user leaves
-        /// it out of a team (see `ExcludedAccount`).
+        /// Set on one account sent apart from its provider's other accounts: every Claude account
+        /// with a known label, and any account the user leaves out of a team (see `ExcludedAccount`).
         var split: Bool?
+        /// The account's address ("email (Org Name)") on a labeled Claude split; omitted otherwise.
+        var label: String? = nil
         var days: [Day]
 
         /// Unique per upload: a provider comes once folded, plus once per split account.
@@ -122,9 +128,13 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
     /// family (`claude`): a leaderboard compares people per provider, not per login, and the
     /// account id must not leave the Mac. Days outside `dayKeys` are dropped.
     ///
+    /// Every Claude card whose `accountLabel` is known goes up on its own instead (`split`, named by
+    /// `accountKey`, with the label), so teammates see each account's share of a member's Claude
+    /// spend. Claude cards without a label still fold.
+    ///
     /// `excludedCards` maps a team id to the cards the user leaves out of it. Each card left out of
-    /// any team goes up on its own instead (`split`, named by `accountKey`), so the server can drop it
-    /// from those teams; the upload lists the exclusions in `excludedAccounts`.
+    /// any team goes up on its own too, so the server can drop it from those teams; the upload lists
+    /// the exclusions in `excludedAccounts`.
     static func make(
         sources: [TeamHistorySource],
         deviceName: String,
@@ -143,6 +153,7 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
             var scope: UsageHistoryDescriptor.Scope
             var account: String?
             var split: Bool
+            var label: String?
             var days: [String: DayAccumulator] = [:]
         }
         let splitCards = excludedCards.values.reduce(into: Set<String>()) { $0.formUnion($1) }
@@ -151,7 +162,8 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
 
         for source in sources {
             let family = ProviderAccountID.family(of: source.cardID)
-            let isSplit = splitCards.contains(source.cardID)
+            let label = family == "claude" ? source.accountLabel?.trimmingCharacters(in: .whitespacesAndNewlines).nilIfEmpty : nil
+            let isSplit = splitCards.contains(source.cardID) || label != nil
             let key: String
             var entry: Entry
             if isSplit {
@@ -159,6 +171,7 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
                 splitKeys[source.cardID] = account
                 key = "\(family)|\(account)"
                 entry = entries[key] ?? Entry(family: family, scope: source.scope, account: account, split: true)
+                entry.label = entry.label ?? label
             } else {
                 key = family
                 entry = entries[key] ?? Entry(family: family, scope: source.scope, account: nil, split: false)
@@ -207,6 +220,7 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
                 scope: isAccountWide ? "account" : "device",
                 account: isAccountWide || entry.split ? entry.account : nil,
                 split: entry.split ? true : nil,
+                label: entry.label,
                 days: days
             )
         }
@@ -249,7 +263,7 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
     /// The provider-days of `current` that differ from `previous` (the last body the server accepted),
     /// as a partial upload, so the server replaces a day or two instead of re-reading the whole
     /// window (the teams database is billed per row read). Nil when only a full upload is right:
-    /// a provider-day in the window disappeared, or a provider changed scope or account.
+    /// a provider-day in the window disappeared, or a provider changed scope, account, or label.
     static func partial(from previous: TeamUsageUpload, to current: TeamUsageUpload) -> TeamUsageUpload? {
         let windowStart = current.windowStart ?? ""
         let currentProviders = Dictionary(current.providers.map { ($0.entryKey, $0) }, uniquingKeysWith: { first, _ in first })
@@ -258,7 +272,8 @@ struct TeamUsageUpload: Encodable, Hashable, Sendable {
             let days = old.days.filter { $0.date >= windowStart }
             previousDays[old.entryKey] = Dictionary(days.map { ($0.date, $0) }, uniquingKeysWith: { first, _ in first })
             guard !days.isEmpty else { continue }
-            guard let new = currentProviders[old.entryKey], new.scope == old.scope, new.account == old.account else { return nil }
+            guard let new = currentProviders[old.entryKey], new.scope == old.scope, new.account == old.account,
+                  new.label == old.label else { return nil }
             let dates = Set(new.days.map(\.date))
             if days.contains(where: { !dates.contains($0.date) }) { return nil }
         }

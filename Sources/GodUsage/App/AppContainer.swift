@@ -126,7 +126,15 @@ final class AppContainer {
         }
         let deviceIdentity = DeviceIdentityStore()
         let teams = TeamsStore(
-            historySources: { [weak dataStore] in dataStore?.localTeamHistorySources() ?? [] },
+            // Each card carries its account's identity label from the account registry (the same one
+            // Settings shows), so the upload can name each Claude account (`TeamUsageUpload.make`).
+            historySources: { [weak dataStore, accounts] in
+                (dataStore?.localTeamHistorySources() ?? []).map { source in
+                    var source = source
+                    source.accountLabel = accounts.record(backingCardID: source.cardID)?.label?.nilIfEmpty
+                    return source
+                }
+            },
             deviceID: { [weak deviceIdentity] in deviceIdentity?.durableDeviceID },
             notificationSettings: { (notificationSettings.teamOvertakes, notificationSettings.teamWeeklyRecap) },
             postNotification: { id, title, subtitle, body in

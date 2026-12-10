@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.14.0
+
+### New Features
+- A member's detail on the team dashboard shows which Claude account their Claude spend came from, by the account's address (email and organization, as Settings → Teams → Accounts shows it): a share list with two or more accounts, a short "Claude from …" line with one. Claude account addresses are now shared with your teammates; the privacy policy says so. Teammates show the split once they update ([#179](https://github.com/federico-app/godusage/pull/179)) by @andreaAppload
+- Teams backend: stores each Claude account's address and returns each member's spend per account ([#178](https://github.com/federico-app/godusage/pull/178)) by @andreaAppload
+
+### Bug Fixes
+- Opening your own row on the team dashboard no longer makes the panel too wide: the You and award chips wrap to a second line ([#177](https://github.com/federico-app/godusage/pull/177)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.13.0...v1.14.0](https://github.com/federico-app/godusage/compare/v1.13.0...v1.14.0)
+
+- [b164e23](https://github.com/federico-app/godusage/commit/b164e239cbc82f5a3fc7e7dfcbf81ff48f17d48e) Show each member's Claude spend per account in the member detail (#179) by @andreaAppload
+- [501ac7f](https://github.com/federico-app/godusage/commit/501ac7fa7ef78e5e3c3240ae567b1e999ebd495e) Store Claude account labels and return spend per account in member stats (#178) by @andreaAppload
+- [1fb4fc7](https://github.com/federico-app/godusage/commit/1fb4fc74768814af65de9f7366f5f70733b88d27) Wrap the member detail's chips instead of widening the panel (#177) by @andreaAppload
+
 ## v1.13.0
 
 ### New Features

@@ -4,7 +4,7 @@ Teams let you compare AI usage with friends. Create a team, share its invite lin
 
 ## Signing in
 
-Open **Settings → Teams** and choose **Sign In with Apple**. Apple's sign-in page opens in Safari, whatever your default browser is; if Safari is already signed in to your Apple ID, you only confirm. Safari then asks to open GodUsage, which finishes the sign-in. A sign-in left unfinished for 10 minutes, or replaced by a new one, is dropped. The first sign-in creates your account. Your display name starts as the name Apple shares (or "GodUsage User") and you can change it in the same pane. It is what teammates see. GodUsage never receives or stores your email.
+Open **Settings → Teams** and choose **Sign In with Apple**. Apple's sign-in page opens in Safari, whatever your default browser is; if Safari is already signed in to your Apple ID, you only confirm. Safari then asks to open GodUsage, which finishes the sign-in. A sign-in left unfinished for 10 minutes, or replaced by a new one, is dropped. The first sign-in creates your account. Your display name starts as the name Apple shares (or "GodUsage User") and you can change it in the same pane. It is what teammates see. GodUsage never receives or stores the email of your Apple ID. It does share the address of each Claude account you use with your teammates (see [What is shared](#what-is-shared)).
 
 Once you're signed in, the pane shows one team at a time: pick it at the top (the same selection as the popover and the Teams window), next to **New Team…** and **Join Team…**. Below, the pages are **Members** (the team, its members, and its links), **Accounts** (which of this Mac's accounts count in it), **Plans** (owners only), and **You** (your name, this Mac's sharing, Show Rank in Menu Bar, iPhone and iPad, and the account actions). With no team yet, only **You** shows.
 
@@ -34,9 +34,10 @@ A team holds up to 50 members, and you can be in up to 20 teams.
 While you are signed in and in at least one team, this Mac uploads its own last 30 days of usage:
 
 - daily tokens and spend per provider (Claude, Codex, Cursor, and the rest),
-- the same per model.
+- the same per model,
+- for each Claude account with a known address, its usage on its own, with that address (the email and organization Settings → Teams → Accounts shows, like `dev@example.com (Appload)`), so teammates see which Claude accounts your Claude spend came from (see **Member detail** below).
 
-Extra accounts of a provider are added into that provider; account ids never leave the Mac. An account you leave out of a team (see [Accounts counted](#accounts-counted)) is sent on its own, under an anonymous fingerprint, so the server can drop it from that team. Credentials, logs, prompts, and project names are never uploaded. Each Mac uploads only what it read itself. Disabled providers are left out.
+Other providers' extra accounts are added into that provider, and a Claude account whose address GodUsage doesn't know yet is added into Claude. Account ids never leave the Mac: each account sent on its own goes under an anonymous fingerprint. An account you leave out of a team (see [Accounts counted](#accounts-counted)) is sent on its own too, so the server can drop it from that team. Credentials, logs, prompts, and project names are never uploaded. Each Mac uploads only what it read itself. Disabled providers are left out.
 
 The server keeps everything each Mac shared, so history grows beyond the app's 30-day window; each upload replaces only that Mac's last 30 days. After the first upload since launch, the Mac sends only the days that changed (usually just today), and the whole window again when a provider is turned off.
 
@@ -87,6 +88,7 @@ The gear button in its toolbar opens Settings → Teams.
 **Member detail.** Clicking a member on the dashboard opens their detail under the row. The row itself changes: the name gets its own line with the value on the right, and under it a line of chips: **You**, then gold chips for **Top today** (today's top spender) and **October champion** (last month's champion); hover a chip for its full meaning. The status line gives way to the detail, which shows:
 
 - four tiles: **Last Hour** (what they spent in the last hour, in orange while they have a momentum level, with the level's name, **Picking up**, **Fast**, or **Very fast**, and **top of the team** when they spent the most; **Quiet** with nothing), **By End of November** (the month projection in whole dollars and the days left), **Efficiency** (what they pay per 1M tokens), and **Place** (**1st of 2** with **Same as yesterday**, **Up 2 since yesterday**, **Down 1 since yesterday**, or **New**; no movement on the Year board);
+- which Claude accounts their Claude spend came from in the period, named by the full address (email and organization): with two or more, a **Claude Accounts Today** list (a thin bar of each account's share, then a row each with a shade of the Claude color, the address, share, and value); with one, a single line under the tiles (**Claude from dev@example.com (Appload)**). Nothing shows for a teammate whose app is older or whose Claude accounts have no known address;
 - their providers, only with two or more (one provider would repeat the total), and their models in the period (**Models Today**): a thin bar of each one's share, then a row each with its color, name, share, and value. Models use the same colors as the Teams window's models chart; the five largest show, the rest as one row. With Cost/MTok, shares follow spend;
 - the reaction buttons, with each reaction's count, and who reacted today on the right (hover for the full list);
 - when they last synced and their version (**Updated 5m ago · v1.3.3**), with the orange chip instead when the version is outdated.
