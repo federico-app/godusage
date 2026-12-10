@@ -69,7 +69,8 @@ struct MemberAwardChip: View {
 }
 
 /// What opens under a member on the dashboard: four tiles (last hour, month pace, efficiency,
-/// place), their providers (with two or more) and models as shares, the reaction buttons with who
+/// place), which Claude accounts their Claude spend came from, their providers (with two or more)
+/// and models as shares, the reaction buttons with who
 /// reacted today, and when they last synced.
 struct TeamMemberDetail: View {
     @Environment(AppContainer.self) private var container
@@ -87,6 +88,7 @@ struct TeamMemberDetail: View {
         let hasUsage = member.providers.contains { MemberDetailFormat.weight($0.totals, metric: metric) > 0 }
         VStack(alignment: .leading, spacing: 12) {
             tiles
+            claudeAccounts
             if !hasUsage {
                 Text("No usage in this period.").font(.caption).foregroundStyle(.secondary)
             }
@@ -129,6 +131,31 @@ struct TeamMemberDetail: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    /// One account: a caption with a Claude dot. Two or more: a list in shades of the Claude color.
+    @ViewBuilder private var claudeAccounts: some View {
+        let claude = TotalSpendPalette.color(for: "claude")
+        switch MemberDetailFormat.claudeAccounts(member.accounts ?? [], metric: metric) {
+        case .none:
+            EmptyView()
+        case let .single(label):
+            HStack(alignment: .top, spacing: 6) {
+                Circle().fill(claude).frame(width: 6, height: 6).padding(.top, 4)
+                Text(MemberDetailFormat.singleClaudeAccountText(label))
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(2)
+                    .truncationMode(.middle)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        case let .list(shares):
+            let shades = Dictionary(uniqueKeysWithValues: shares.enumerated().map { ($1.id, TeamModelPalette.shade(claude, index: $0)) })
+            MemberShareList(
+                title: MemberDetailFormat.listTitle("Claude Accounts", range: range),
+                shares: shares, metric: metric, titleLineLimit: 2
+            ) { shades[$0.id] ?? claude }
         }
     }
 
@@ -207,6 +234,8 @@ struct MemberShareList: View {
     let title: String
     let shares: [MemberDetailFormat.Share]
     let metric: TeamMetric
+    /// Long titles (account addresses) wrap to this many lines before they truncate.
+    var titleLineLimit = 1
     let color: (MemberDetailFormat.Share) -> Color
 
     var body: some View {
@@ -229,9 +258,12 @@ struct MemberShareList: View {
             .clipShape(Capsule())
             .accessibilityHidden(true)
             ForEach(shares) { share in
-                HStack(spacing: 8) {
+                // A wrapping title keeps the dot and numbers on its first line.
+                HStack(alignment: titleLineLimit > 1 ? .top : .center, spacing: 8) {
                     Circle().fill(color(share)).frame(width: 7, height: 7)
-                    Text(share.title).font(.caption).lineLimit(1).truncationMode(.middle)
+                        .padding(.top, titleLineLimit > 1 ? 4 : 0)
+                    Text(share.title).font(.caption).lineLimit(titleLineLimit).truncationMode(.middle)
+                        .fixedSize(horizontal: false, vertical: titleLineLimit > 1)
                     Spacer(minLength: 6)
                     Text(MemberDetailFormat.percentText(share.fraction))
                         .font(.caption.monospacedDigit())
