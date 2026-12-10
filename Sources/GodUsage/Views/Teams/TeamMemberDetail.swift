@@ -35,7 +35,8 @@ struct TeamMemberExpandedHeader: View {
                     .layoutPriority(2)
             }
             if isMe || !awards.isEmpty {
-                HStack(spacing: 6) {
+                // Wraps: "You" plus two awards ("Campione di novembre" in Italian) can be wider than the panel.
+                WrappingHStack(spacing: 6, lineSpacing: 4) {
                     if isMe { YouChip() }
                     ForEach(awards, id: \.symbol) { award in
                         MemberAwardChip(award: award)
