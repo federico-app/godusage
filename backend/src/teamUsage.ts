@@ -8,6 +8,9 @@
  *   one member and counts once for the team, the newest upload from any member winning, per day.
  * - An account a member leaves out of the team (`account_exclusions`) is not read at all: its rows
  *   (the Mac sent them apart, under the account's `slot`) and its fingerprint are dropped.
+ * - An account a Mac sends apart (`slot`) and labels (`account_labels`) also has its own total per
+ *   member, under the label from the member's newest Mac that has one. It counts in the member's
+ *   totals like any other account.
  *
  * The queries read raw rows of the period (from the (user_id, day) covering indexes), and the combining
  * happens here, where the rules above are easy to read and test.
@@ -46,6 +49,17 @@ export interface SharedModel {
   cost: number;
 }
 
+/** One member's usage of one labeled split account over the range, across their Macs. */
+export interface MemberAccount {
+  user_id: string;
+  provider: string;
+  /** The account's fingerprint (its `slot`). */
+  account: string;
+  label: string;
+  tokens: number;
+  cost: number;
+}
+
 /** The team's usage of one model on one day: members and shared accounts together. */
 export interface ModelDay {
   provider: string;
@@ -73,6 +87,8 @@ export interface TeamUsage {
   sharedModels: SharedModel[];
   /** The whole team's usage per model and day. Empty unless models were asked for. */
   modelDays: ModelDay[];
+  /** Each member's labeled split accounts over the range. Empty unless asked for. */
+  accounts: MemberAccount[];
   /** Who shares each shared account, ordered by account, provider, user. */
   sharedMembers: { account_key: string; provider: string; user_id: string }[];
   /** The members' Macs. */
@@ -96,9 +112,9 @@ interface UsageRow {
  * Reads the team's usage from `from` to `to` (inclusive). An empty range (from after to) reads no
  * usage rows. `models` adds the per-model breakdown, which has several times more rows.
  */
-export async function teamUsage(db: Queryable, teamID: string, from: string, to: string, options: { models: boolean }): Promise<TeamUsage> {
+export async function teamUsage(db: Queryable, teamID: string, from: string, to: string, options: { models: boolean; accounts?: boolean }): Promise<TeamUsage> {
   const members = "JOIN team_members m ON m.user_id = t.user_id AND m.team_id = $1 AND m.counts_usage";
-  const [deviceRows, keyRows, dayRows, modelRows, excluded] = await Promise.all([
+  const [deviceRows, keyRows, dayRows, modelRows, excluded, labelRows] = await Promise.all([
     db.query(`SELECT t.user_id, t.id, t.updated_at, t.app_version FROM devices t ${members}`, [teamID]),
     db.query(`SELECT t.user_id, t.account_key, t.provider FROM account_keys t ${members}`, [teamID]),
     db.query(
@@ -114,6 +130,9 @@ export async function teamUsage(db: Queryable, teamID: string, from: string, to:
         )
       : null,
     teamExclusions(db, teamID),
+    options.accounts
+      ? db.query<LabelRow>(`SELECT t.user_id, t.device_id, t.provider, t.slot, t.label FROM account_labels t ${members}`, [teamID])
+      : null,
   ]);
   const devices = deviceRows as unknown as TeamDevice[];
   const keys = (keyRows as { user_id: string; account_key: string; provider: string }[]).filter(
@@ -147,7 +166,38 @@ export async function teamUsage(db: Queryable, teamID: string, from: string, to:
     sharedModels = [...byModel.shared.values()].map((value) => ({ account_key: value.key, provider: value.provider, model: value.model, tokens: value.tokens, cost: value.cost }));
     modelDays = [...byModel.days.values()].map((value) => ({ provider: value.provider, model: value.model, day: value.day, tokens: value.tokens, cost: value.cost }));
   }
-  return { days, models, sharedDays, sharedModels, modelDays, sharedMembers, devices };
+  const accounts = labelRows ? labeledAccounts(combined.accounts, labelRows, updatedAt) : [];
+  return { days, models, sharedDays, sharedModels, modelDays, accounts, sharedMembers, devices };
+}
+
+interface LabelRow {
+  user_id: string;
+  device_id: string;
+  provider: string;
+  slot: string;
+  label: string;
+}
+
+/**
+ * The split-account totals that have a label, each under the label of the member's newest Mac that
+ * labels it (then the lowest device id).
+ */
+function labeledAccounts(totals: Map<string, Total>, labelRows: LabelRow[], updatedAt: Map<string, string>): MemberAccount[] {
+  const labels = new Map<string, { label: string; updatedAt: string; deviceID: string }>();
+  for (const row of labelRows) {
+    const key = [row.user_id, row.provider, row.slot].join("\u0000");
+    const rowUpdatedAt = updatedAt.get(`${row.user_id}\u0000${row.device_id}`) ?? "";
+    const current = labels.get(key);
+    if (!current || rowUpdatedAt > current.updatedAt || (rowUpdatedAt === current.updatedAt && row.device_id < current.deviceID)) {
+      labels.set(key, { label: row.label, updatedAt: rowUpdatedAt, deviceID: row.device_id });
+    }
+  }
+  const accounts: MemberAccount[] = [];
+  for (const [key, total] of totals) {
+    const label = labels.get(key);
+    if (label) accounts.push({ user_id: total.user, provider: total.provider, account: total.key, label: label.label, tokens: total.tokens, cost: total.cost });
+  }
+  return accounts;
 }
 
 /**
@@ -203,6 +253,11 @@ function combine(rows: UsageRow[], sharedKeys: Set<string>, updatedAt: Map<strin
   const members = new Map<string, Total>();
   const shared = new Map<string, Total>();
   const days = new Map<string, Total>();
+  // Each member's split accounts (rows with a slot) over the whole range.
+  const accounts = new Map<string, Total>();
+  const addAccount = (row: UsageRow) => {
+    if (row.slot !== "") addTo(accounts, [row.user_id, row.provider, row.slot], row, { user: row.user_id, key: row.slot, day: "", model: "" });
+  };
   // The winning account-scope row for each (user or shared account, provider, day[, model]).
   const winners = new Map<string, { row: UsageRow; updatedAt: string; shared: boolean }>();
   const model = (row: UsageRow) => (byModel ? row.model! : "");
@@ -211,6 +266,7 @@ function combine(rows: UsageRow[], sharedKeys: Set<string>, updatedAt: Map<strin
     if (row.scope === "device") {
       addTo(members, [row.user_id, row.provider, byModel ? model(row) : row.day], row, { user: row.user_id, key: "", day: row.day, model: model(row) });
       if (byModel) addTo(days, [row.provider, model(row), row.day], row, { user: "", key: "", day: row.day, model: model(row) });
+      addAccount(row);
       continue;
     }
     const isShared = row.account_key !== null && sharedKeys.has(row.account_key);
@@ -227,10 +283,13 @@ function combine(rows: UsageRow[], sharedKeys: Set<string>, updatedAt: Map<strin
   for (const { row, shared: isShared } of winners.values()) {
     const bucket = byModel ? model(row) : row.day;
     if (isShared) addTo(shared, [row.account_key!, row.provider, bucket], row, { user: "", key: row.account_key!, day: row.day, model: model(row) });
-    else addTo(members, [row.user_id, row.provider, bucket], row, { user: row.user_id, key: "", day: row.day, model: model(row) });
+    else {
+      addTo(members, [row.user_id, row.provider, bucket], row, { user: row.user_id, key: "", day: row.day, model: model(row) });
+      addAccount(row);
+    }
     if (byModel) addTo(days, [row.provider, model(row), row.day], row, { user: "", key: "", day: row.day, model: model(row) });
   }
-  return { members, shared, days };
+  return { members, shared, days, accounts };
 }
 
 function newer(row: UsageRow, rowUpdatedAt: string, current: UsageRow, currentUpdatedAt: string, shared: boolean): boolean {

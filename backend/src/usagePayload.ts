@@ -50,6 +50,12 @@ export interface UsageUpload {
   days: DayRow[];
   models: ModelRow[];
   /**
+   * The address each split account shows on the Mac (e.g. "dev@example.com (Dev)"), for the split
+   * entries that sent one. A full upload replaces the Mac's stored labels; a partial one only adds or
+   * changes the ones it carries.
+   */
+  labels: AccountLabel[];
+  /**
    * The plan GodUsage detected per provider on this Mac (e.g. "Max 20x"). Null from apps that don't
    * send it: the stored detections are then left as they are.
    */
@@ -70,6 +76,13 @@ export interface UsageUpload {
   localDay: string;
 }
 
+export interface AccountLabel {
+  provider: string;
+  /** The split account's fingerprint (its `slot`). */
+  slot: string;
+  label: string;
+}
+
 export interface AccountExclusion {
   teamID: string;
   provider: string;
@@ -77,6 +90,7 @@ export interface AccountExclusion {
 }
 
 const MAX_EXCLUSIONS = 400;
+export const MAX_LABEL_LENGTH = 200;
 const TEAM_ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 const DAY_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const PROVIDER_PATTERN = /^[a-z0-9][a-z0-9-]{0,39}$/;
@@ -106,10 +120,11 @@ const APP_VERSION_PATTERN = /^[0-9A-Za-z.+-]{1,32}$/;
  * Shape: { schema, deviceName, appVersion?, timeZone?, windowStart?, partial?, localDay?, detectedPlans?: [{ provider, plan }],
  *   quotaWindows?: [{ provider, kind?, account, endsAt, periodHours, percent, observedAt, days?, perDevice? }],
  *   excludedAccounts?: [{ team, provider, account }],
- *   providers: [{ provider, scope, account?, split?, days: [{ date, tokens, costUSD, models? }] }] }
+ *   providers: [{ provider, scope, account?, split?, label?, days: [{ date, tokens, costUSD, models? }] }] }
  *
  * A provider comes once with its folded accounts, plus once per `split` account: one account sent on
- * its own (named by `account`) so a team it is left out of can drop it.
+ * its own (named by `account`), so a team it is left out of can drop it and teammates can see its
+ * spend apart under its `label`.
  */
 export function parseUsageUpload(body: Record<string, unknown>, now: Date): UsageUpload {
   if (body.schema !== USAGE_SCHEMA) throw badRequest(`schema must be "${USAGE_SCHEMA}". Update GodUsage.`);
@@ -142,6 +157,7 @@ export function parseUsageUpload(body: Record<string, unknown>, now: Date): Usag
   const seenProviders = new Set<string>();
   const days: DayRow[] = [];
   const models: ModelRow[] = [];
+  const labels: AccountLabel[] = [];
 
   for (const entry of body.providers) {
     if (!isRecord(entry)) throw badRequest("Each provider entry must be an object.");
@@ -161,6 +177,11 @@ export function parseUsageUpload(body: Record<string, unknown>, now: Date): Usag
     }
     if (split && account === null) throw badRequest(`A split entry needs its account (${provider}).`);
     const slot = split ? account! : "";
+    const label = parseLabel(entry.label, provider);
+    if (label !== null) {
+      if (!split) throw badRequest(`label is only allowed on split usage (${provider}).`);
+      labels.push({ provider, slot, label });
+    }
     // Only account-scope fingerprints name an account across Macs (and find shared accounts).
     const accountKey = scope === "account" ? account : null;
     const entryKey = `${provider}\u0000${slot}`;
@@ -221,12 +242,24 @@ export function parseUsageUpload(body: Record<string, unknown>, now: Date): Usag
     partial,
     days,
     models,
+    labels,
     detectedPlans: parseDetectedPlans(body.detectedPlans),
     quotaWindows: parseQuotaWindows(body.quotaWindows, now),
     timeZone: parseTimeZone(body.timeZone),
     excludedAccounts: parseExcludedAccounts(body.excludedAccounts),
     localDay,
   };
+}
+
+/** A split account's label: trimmed, null when absent or empty. */
+function parseLabel(value: unknown, provider: string): string | null {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw badRequest(`label must be a string (${provider}).`);
+  const label = value.trim();
+  if (label.length === 0) return null;
+  if ([...label].length > MAX_LABEL_LENGTH) throw badRequest(`label must be at most ${MAX_LABEL_LENGTH} characters (${provider}).`);
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(label)) throw badRequest(`label contains invalid characters (${provider}).`);
+  return label;
 }
 
 function parseDetectedPlans(value: unknown): { provider: string; plan: string }[] | null {
