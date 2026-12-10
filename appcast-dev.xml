@@ -3,6 +3,15 @@
     <channel>
         <title>GodUsage DEV</title>
         <item>
+            <title>1.13.0-dev.898</title>
+            <pubDate>Thu, 10 Dec 2026 13:27:13 +0100</pubDate>
+            <sparkle:version>898</sparkle:version>
+            <sparkle:shortVersionString>1.13.0-dev.898</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
+            <enclosure url="https://github.com/federico-app/godusage/releases/download/dev-898/GodUsage-DEV-1.13.0-dev.898.dmg" length="17451410" type="application/octet-stream" sparkle:edSignature="ZY3GL2AOCfmfC0s7jrV1LA/QKSumsgkYHkrPAzWDfVP0AJT/2VzOdi02nzKUj3j5JcOvnG6/9iQRMXR1ZzajAg=="/>
+        </item>
+        <item>
             <title>1.13.0-dev.896</title>
             <pubDate>Thu, 10 Dec 2026 13:11:01 +0100</pubDate>
             <sparkle:version>896</sparkle:version>
@@ -82,15 +91,6 @@
             <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
             <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
             <enclosure url="https://github.com/federico-app/godusage/releases/download/dev-887/GodUsage-DEV-1.11.1-dev.887.dmg" length="17145282" type="application/octet-stream" sparkle:edSignature="3RSNIPNJ+sS+6f2m1MKCgfAquwf1XzTxy/mJIVfXhfVBjLA4+dqPqdzneu3/I17Ayq72ELdqhDrkubfizhtADw=="/>
-        </item>
-        <item>
-            <title>1.11.1-dev.886</title>
-            <pubDate>Thu, 26 Nov 2026 14:40:42 +0100</pubDate>
-            <sparkle:version>886</sparkle:version>
-            <sparkle:shortVersionString>1.11.1-dev.886</sparkle:shortVersionString>
-            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-            <sparkle:hardwareRequirements>arm64</sparkle:hardwareRequirements>
-            <enclosure url="https://github.com/federico-app/godusage/releases/download/dev-886/GodUsage-DEV-1.11.1-dev.886.dmg" length="16913385" type="application/octet-stream" sparkle:edSignature="kXNArC5nY/Vnq/6D/qZrqt5LAZMho+Bs3buaocvhdBnVlMQLlfNMyEUrvL7QfBdkjBrJXnsixr29oJWSodWwDw=="/>
         </item>
         <item>
             <title>0.8.16-dev.713</title>
