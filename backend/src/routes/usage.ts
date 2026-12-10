@@ -107,6 +107,7 @@ export async function storeDeviceUsage(env: Pick<Env, "db" | "cache">, userID: s
         [userID, deviceID, modelRows],
       ),
     ];
+    usage.push(await storeAccountLabels(tx, userID, deviceID, upload));
     const keys = await syncAccountKeys(tx, userID, dayRows);
     const plans = upload.detectedPlans === null ? 0 : await storeDetectedPlans(tx, userID, deviceID, upload.detectedPlans, now, upload.localDay);
     const quota = upload.quotaWindows === null ? 0 : await storeQuotaWindows(tx, userID, deviceID, upload.quotaWindows, now);
@@ -132,6 +133,32 @@ export async function storeDeviceUsage(env: Pick<Env, "db" | "cache">, userID: s
     if (plansChanged && !exclusionsChanged) await env.cache.forgetTeams(teamIDs, "plans|");
   }
   return written;
+}
+
+/**
+ * Stores the upload's split-account labels. A full upload replaces the Mac's labels (an account it no
+ * longer sends, or sends without a label, loses its label); a partial upload only adds or changes the
+ * ones it carries. Returns the rows it changed.
+ */
+export async function storeAccountLabels(tx: Queryable, userID: string, deviceID: string, upload: UsageUpload): Promise<number> {
+  const rows = JSON.stringify(upload.labels);
+  const removed = upload.partial
+    ? 0
+    : await tx.run(
+        `DELETE FROM account_labels l WHERE l.user_id = $1 AND l.device_id = $2
+         AND NOT EXISTS (SELECT 1 FROM jsonb_to_recordset($3::jsonb) AS r(provider text, slot text) WHERE r.provider = l.provider AND r.slot = l.slot)`,
+        [userID, deviceID, rows],
+      );
+  const added = upload.labels.length === 0
+    ? 0
+    : await tx.run(
+        `INSERT INTO account_labels (user_id, device_id, provider, slot, label)
+         SELECT $1, $2, r.provider, r.slot, r.label FROM jsonb_to_recordset($3::jsonb) AS r(provider text, slot text, label text)
+         ON CONFLICT (user_id, device_id, provider, slot) DO UPDATE SET label = excluded.label
+         WHERE account_labels.label IS DISTINCT FROM excluded.label`,
+        [userID, deviceID, rows],
+      );
+  return removed + added;
 }
 
 /**
@@ -180,8 +207,8 @@ export async function storeExclusions(tx: Queryable, userID: string, deviceID: s
 }
 
 /**
- * DELETE /v1/devices/:deviceID — removes this Mac, its usage, and its Claude usage sync rows (the user
- * signed out on it). 404 when the server has none of them.
+ * DELETE /v1/devices/:deviceID — removes this Mac, its usage and account labels (which cascade), and its
+ * Claude usage sync rows (the user signed out on it). 404 when the server has none of them.
  */
 export const deleteDevice: Handler = async ({ request, env, params }) => {
   const user = await requireUser(request, env.db);

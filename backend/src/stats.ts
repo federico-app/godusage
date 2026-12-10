@@ -52,6 +52,11 @@ export interface MemberStats extends Totals {
   displayName: string;
   rank: number;
   providers: (Totals & { provider: string })[];
+  /**
+   * The member's split accounts that their Macs label (one Claude account each), largest first. Their
+   * usage is already in `providers`; shared accounts and accounts left out of the team are not here.
+   */
+  accounts: (Totals & { provider: string; account: string; label: string })[];
   /** The same member in the period just before this one, or null if they had no usage then. */
   previous: (Totals & { rank: number }) | null;
   /** When any of the member's Macs last uploaded (ISO 8601), or null if none has. */
@@ -126,7 +131,7 @@ export async function teamStats(db: Queryable, teamID: string, query: StatsQuery
        WHERE m.team_id = $1 AND m.counts_usage ORDER BY m.joined_at, u.id`,
       [teamID],
     ),
-    teamUsage(db, teamID, from, to, { models: true }),
+    teamUsage(db, teamID, from, to, { models: true, accounts: true }),
     teamUsage(db, teamID, previous[0]!, previous[1]!, { models: false }),
   ]);
   const lastSync = new Map<string, { last_sync: string; app_version: string | null }>();
@@ -165,6 +170,18 @@ export async function teamStats(db: Queryable, teamID: string, query: StatsQuery
 
   const metric = (totals: Totals) => (query.sort === "cost" ? totals.costUSD : totals.tokens);
 
+  const memberAccounts = new Map<string, MemberStats["accounts"]>();
+  for (const row of usage.accounts) {
+    const totals = round({ tokens: row.tokens, costUSD: row.cost });
+    if (totals.tokens === 0 && totals.costUSD === 0) continue;
+    const list = memberAccounts.get(row.user_id) ?? [];
+    list.push({ provider: row.provider, account: row.account, label: row.label, ...totals });
+    memberAccounts.set(row.user_id, list);
+  }
+  for (const list of memberAccounts.values()) {
+    list.sort((a, b) => metric(b) - metric(a) || a.label.localeCompare(b.label) || a.account.localeCompare(b.account));
+  }
+
   // Ranks in the previous period, among today's members, for the ▲▼ movement next to each name.
   const previousTotals = new Map<string, Totals>();
   for (const row of previousDays) add(entry(previousTotals, row.user_id), row);
@@ -183,6 +200,7 @@ export async function teamStats(db: Queryable, teamID: string, query: StatsQuery
         rank: 0,
         ...round(totals),
         providers: sortedTotals(memberProviders.get(member.id), "provider", metric),
+        accounts: memberAccounts.get(member.id) ?? [],
         previous: previousSnapshot(previousByUser.get(member.id)),
         lastSyncAt: lastSync.get(member.id)?.last_sync ?? null,
         appVersion: lastSync.get(member.id)?.app_version ?? null,
