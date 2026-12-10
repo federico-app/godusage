@@ -27,13 +27,14 @@ The backend used to run as a Cloudflare Worker on D1. D1's free plan (5M rows re
 - **Teams:** name, the account whose deletion deletes the team (`owner_id`, always one of its owners), one invite code, and an optional public-board token. Roles (`owner` or `member`) live on each membership; a team can have several owners.
 - **Usage:** for each of the user's Macs, daily tokens and spend per provider and per model.
 - **Account exclusions:** for each Mac, which account fingerprints it leaves out of which of the user's teams (see [Accounts left out of a team](#accounts-left-out-of-a-team)).
+- **Account labels:** for each Mac, the address it shows for each account it sends apart, as the app's Settings shows it (e.g. `dev@example.com (Dev)`: the account's email and organization), per account fingerprint (`account_labels`). Teammates see it in the member's detail (see [Spend per account](#spend-per-account)). This is the only place the server keeps an email address.
 - **Working hours and time zone:** each member's working days and hours in each team if they set them (`team_work_schedules`, one per member per team, removed when they leave the team), and the IANA time zone their Mac sent with its latest upload (`users.time_zone`), for Live Pace.
 - **Claim dismissals:** the inferred claimed resets a team's owners marked as not a reset (`quota_claim_dismissals`: provider, account fingerprint, the window's reset, the claim's span (the last reading before the drop and the first after it), who marked it), per team, removed with the team and once the window is older than the 13 months of quota history (see **Not a reset** under [API](#api)).
 - **Quota readings:** each Mac's readings of its accounts' open weekly windows (`quota_readings`: account fingerprint, the window's reset, when it was read, the share used so far with every claimed reset's share included), kept 36 hours, for Live Pace's pace of the last working hour.
 - **Claude usage sync:** for each Mac and Claude account fingerprint, its latest Claude usage reading (each limit window's share and reset time, extra-usage spend and cap), its latest reset-grant status, and the lease and rate-limit block of [Claude usage sync](#claude-usage-sync) (`claude_usage_sync`). Teammates whose app reports the same Claude account fingerprint see it (the server can't verify that they use the account, so teammates are trusted). Rows no Mac touched for 8 days are deleted; signing out of the Mac removes its rows.
-- **Spend pulses:** for each Mac, how much its spend grew in each five-minute window of the last seven days (growth between two uploads spread over the time between them), for [momentum](#momentum). The full history is kept: each upload replaces only the days in its window. No credentials, logs, prompts, project names, or account ids.
+- **Spend pulses:** for each Mac, how much its spend grew in each five-minute window of the last seven days (growth between two uploads spread over the time between them), for [momentum](#momentum). The full history is kept: each upload replaces only the days in its window. No credentials, logs, prompts, project names, or account ids (accounts are named only by anonymous fingerprints, plus the account labels above).
 
-Deleting an account deletes its sessions, Macs, usage, Claude usage sync rows, memberships, and the teams it owns.
+Deleting an account deletes its sessions, Macs, usage, account labels, Claude usage sync rows, memberships, and the teams it owns.
 
 ## How usage is combined
 
@@ -47,6 +48,10 @@ An account entry may carry `account`, an anonymous fingerprint of the provider a
 ### Accounts left out of a team
 
 A member can leave one of their accounts out of a team (a personal Claude plan beside the work one). The Mac sends that account as its own provider entry, with `split: true` and the account's fingerprint in `account`, and lists it in `excludedAccounts` with each team it is left out of. Usage rows keep the entry's `slot`: the fingerprint for a split entry, `''` for the provider's folded accounts. In a team the account is left out of, `src/teamUsage.ts` drops the member's rows with that slot and the fingerprint from shared-account detection, the ⚡ skips its pulses (kept per slot), and the Plans report skips its quota windows. Other teams count it as usual. A member's exclusion counts from any of their Macs. Changing exclusions drops the uploader's teams' cached results, so boards follow at once.
+
+### Spend per account
+
+The Mac sends each Claude account as its own `split: true` entry with a `label`: the account's address as the app's Settings shows it (email and organization). A split entry no team excludes counts in the member's totals like any other usage. Stats give each member `accounts`: `[{ provider, account, label, tokens, costUSD }]`, one entry per labeled split account (fingerprint) with usage in the range, summed across the member's Macs (account-scope rows from the newest Mac, as usual), sorted by the requested metric, and empty when there is none. When the member's Macs label one fingerprint differently, the label of the Mac that uploaded most recently wins. Accounts left out of the team, shared accounts, and viewers' usage are not listed, as in the rest of the member's totals. A label change counts as a usage change for [caching](#caching). The public board does not show labels.
 
 The server keeps a small list of which fingerprints each user has uploaded, so finding shared accounts doesn't read anyone's usage history.
 
@@ -79,7 +84,7 @@ The app fetches stats on every popover open, every two minutes while it stays op
 
 There is no daily read budget any more: it guarded D1's free-plan limit, and our own server has no per-row bill. Responses no longer carry `paused` (the apps treat a missing `paused` as false).
 
-Day keys are each Mac's local calendar days. A stats request can pass the viewer's local `today` as the period's last day; the server accepts up to one day ahead of the UTC date and up to 400 days back (for last week's recap or a past month or year), and uses the UTC date otherwise. Ranges are Today, 7 Days, 30 Days, Year (365 days), and Month to Date (`mtd`: from the 1st to today, compared with the same days of the month before). Members are ranked by spend or by tokens; tied members share a rank. Each member carries `lastSyncAt`, the newest upload time across their Macs (ISO 8601, or null if none has uploaded); the apps and web boards show it as "updated 5m ago", then "not synced for N days" once it is more than 24 hours old. Each member also carries `appVersion`, the GodUsage version of that newest upload (null from apps before 1.0.8), shown after it as "· v1.0.8". Each member also carries `previous`, their rank and totals in the period just before (or null if they had no usage then), for the movement arrows.
+Day keys are each Mac's local calendar days. A stats request can pass the viewer's local `today` as the period's last day; the server accepts up to one day ahead of the UTC date and up to 400 days back (for last week's recap or a past month or year), and uses the UTC date otherwise. Ranges are Today, 7 Days, 30 Days, Year (365 days), and Month to Date (`mtd`: from the 1st to today, compared with the same days of the month before). Members are ranked by spend or by tokens; tied members share a rank. Each member carries `lastSyncAt`, the newest upload time across their Macs (ISO 8601, or null if none has uploaded); the apps and web boards show it as "updated 5m ago", then "not synced for N days" once it is more than 24 hours old. Each member also carries `appVersion`, the GodUsage version of that newest upload (null from apps before 1.0.8), shown after it as "· v1.0.8". Each member also carries `accounts`, their spend per labeled account (see [Spend per account](#spend-per-account)). Each member also carries `previous`, their rank and totals in the period just before (or null if they had no usage then), for the movement arrows.
 
 ## Reactions, champions, and challenges
 
@@ -147,7 +152,7 @@ All routes are JSON under `/v1`. Authenticated routes take `Authorization: Beare
 | `POST /v1/teams/:id/invite` | Owner rotates the invite link. |
 | `PATCH /v1/teams/:id/members/:userID` | Owner sets `{ role?: "owner" \| "member", countsUsage?: boolean }`. `countsUsage` only for their own membership. Team members carry `countsUsage`. |
 | `DELETE /v1/teams/:id/members/:userID` | Leave (yourself) or remove a member (owner). |
-| `GET /v1/teams/:id/stats` | `?range=today\|7d\|30d\|365d\|mtd&sort=cost\|tokens&today=YYYY-MM-DD&include=today,mtd`. Leaderboard (with each member's previous-period rank, except for Year), provider totals, top 20 models, per-day totals by member, by provider, and by model (each day's `models` covers the period's 8 largest; `otherModels` sums the rest), today's `reactions` per member (counts, the viewer's own in `mine`, and who gave each in `from`; `day` is the UTC day; `week` repeats it for older apps), the last 12 months' `champions`, and `momentum` (see [Momentum](#momentum)). `include` adds the Today and Month to Date spend boards in `extra`, so the app needs one request instead of three. `computedAt` says when the stats were computed (see [Caching](#caching)). |
+| `GET /v1/teams/:id/stats` | `?range=today\|7d\|30d\|365d\|mtd&sort=cost\|tokens&today=YYYY-MM-DD&include=today,mtd`. Leaderboard (with each member's previous-period rank, except for Year, and spend per labeled account in `accounts`), provider totals, top 20 models, per-day totals by member, by provider, and by model (each day's `models` covers the period's 8 largest; `otherModels` sums the rest), today's `reactions` per member (counts, the viewer's own in `mine`, and who gave each in `from`; `day` is the UTC day; `week` repeats it for older apps), the last 12 months' `champions`, and `momentum` (see [Momentum](#momentum)). `include` adds the Today and Month to Date spend boards in `extra`, so the app needs one request instead of three. `computedAt` says when the stats were computed (see [Caching](#caching)). |
 | `PUT`, `DELETE /v1/teams/:id/members/:userID/reactions/:emoji` | Give or take back `fire`, `clap`, or `clown` for today (UTC). |
 | `GET`, `POST /v1/teams/:id/challenges` | List active challenges and the last five finished (with standings and winners), or start one (`{ kind, days, today? }`). |
 | `DELETE /v1/teams/:id/challenges/:challengeID` | Cancel a challenge (creator or owner). |
@@ -185,6 +190,14 @@ Upload body (`PUT /v1/devices/:id/usage`, at most 512 KB):
           "models": [{ "model": "claude-opus-4-1", "tokens": 120000, "costUSD": 3.2 }]
         }
       ]
+    },
+    {
+      "provider": "claude",
+      "scope": "device",
+      "split": true,
+      "account": "9c4e…",
+      "label": "dev@example.com (Dev)",
+      "days": [{ "date": "2026-10-05", "tokens": 40000, "costUSD": 1.1 }]
     }
   ]
 }
@@ -220,7 +233,7 @@ Usage report (`GET /v1/teams/:id/plans/usage-report?today=&days=&weeks=&cycles=`
 
 Account-scope entries may add `"account": "<64 hex characters>"`. On device scope it is allowed only with `"split": true`.
 
-An entry with `"split": true` is one account sent apart from the provider's other accounts; it needs `account`. A provider can appear once without `split` and once per split account; a repeated provider or account is rejected. `excludedAccounts` (optional, at most 400) is `[{ team, provider, account }]`: the split accounts this Mac leaves out of each team. When the account's quota windows are named by its account id (a different key from its usage), the Mac lists that key too, so its windows leave the team's plans as well. The server replaces the Mac's stored exclusions (`account_exclusions`) with the list, skipping teams the user isn't in; an upload without the key (older apps) leaves them alone. Removing the Mac or the team removes them, and **Export My Data** includes them.
+An entry with `"split": true` is one account sent apart from the provider's other accounts; it needs `account`. A provider can appear once without `split` and once per split account; a repeated provider or account is rejected. A split entry may carry `label` (optional, a string): the account's address to show teammates. It is trimmed; an empty one counts as none; it is rejected with 400 on an entry without `split`, past 200 characters, or with control characters. A full upload replaces the Mac's stored labels (`account_labels`), so an account sent without a label loses it; a partial upload only adds or changes the labels it carries and keeps every other. Removing the Mac removes them, and **Export My Data** includes them (`accountLabels`). `excludedAccounts` (optional, at most 400) is `[{ team, provider, account }]`: the split accounts this Mac leaves out of each team. When the account's quota windows are named by its account id (a different key from its usage), the Mac lists that key too, so its windows leave the team's plans as well. The server replaces the Mac's stored exclusions (`account_exclusions`) with the list, skipping teams the user isn't in; an upload without the key (older apps) leaves them alone. Removing the Mac or the team removes them, and **Export My Data** includes them.
 
 `appVersion` is optional (letters, digits, `.`, `+`, `-`, at most 32 characters); the Mac it came from keeps it until its next upload.
 
