@@ -3618,6 +3618,16 @@
       "generatesSymbol" : false,
       "shouldTranslate" : false
     },
+    "Claude Accounts" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Account Claude"
+          }
+        }
+      }
+    },
     "Claude Code credentials couldn't be checked. Unlock your login keychain, then refresh." : {
       "localizations" : {
         "it" : {
@@ -3686,6 +3696,17 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Claude settimanale"
+          }
+        }
+      }
+    },
+    "Claude from %@" : {
+      "comment" : "Member detail: the one Claude account a teammate used; the value is an email with the organization in parentheses",
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude da %@"
           }
         }
       }

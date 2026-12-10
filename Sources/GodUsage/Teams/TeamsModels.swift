@@ -146,6 +146,17 @@ struct TeamStats: Codable, Hashable, Sendable {
         var totals: UsageTotals { UsageTotals(tokens: tokens, costUSD: costUSD) }
     }
 
+    /// One account's part of a member's usage: a labeled Claude account their Macs upload on its own.
+    /// `account` is the anonymous fingerprint; `label` the address Settings shows ("email (Org Name)").
+    struct AccountTotals: Codable, Hashable, Sendable {
+        var provider: String
+        var account: String
+        var label: String?
+        var tokens: Int
+        var costUSD: Double
+        var totals: UsageTotals { UsageTotals(tokens: tokens, costUSD: costUSD) }
+    }
+
     struct Previous: Codable, Hashable, Sendable {
         var rank: Int
         var tokens: Int
@@ -165,6 +176,8 @@ struct TeamStats: Codable, Hashable, Sendable {
         var lastSyncAt: String?
         /// The GodUsage version of that latest upload; nil from apps before 1.0.8, or an older backend.
         var appVersion: String?
+        /// The member's usage per labeled account. Optional so an older backend's responses still decode.
+        var accounts: [AccountTotals]?
         var id: String { userID }
         var totals: UsageTotals { UsageTotals(tokens: tokens, costUSD: costUSD) }
 
