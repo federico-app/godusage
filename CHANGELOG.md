@@ -12,8 +12,6 @@
 
 - [8697387](https://github.com/federico-app/godusage/commit/8697387f8f457e8411047fd7e222cb14d203fad6) feat(teams): days run in the team's time zone, Europe/Rome by default (#181) by @andreaAppload
 
-<<<<<<< HEAD
-=======
 ## v1.14.0
 
 ### New Features
@@ -202,7 +200,6 @@
 
 - [9e45679](https://github.com/federico-app/godusage/commit/9e4567972edaf5b33e6b861a16f359d4f95460d4) feat(teams): week boxes show each past day's share of the weekly limit (#146) by @andreaAppload
 
->>>>>>> origin/main
 ## v1.10.2
 
 ### New Features
