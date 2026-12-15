@@ -146,6 +146,21 @@ final class AppContainer {
             deviceID: { [weak deviceIdentity] in deviceIdentity?.durableDeviceID }
         )
         dataStore.addLocalStateObserver { [weak teams] in teams?.scheduleUpload() }
+        // The team's zone moved the app's days (`AppTimeZone`): recount them and share them whole, since
+        // every day key shifted.
+        let recountDays: @MainActor () -> Void = { [weak dataStore, weak teams] in
+            Task { @MainActor in
+                await dataStore?.refreshAll(force: true)
+                teams?.scheduleUpload(force: true)
+            }
+        }
+        teams.onTimeZoneChange = recountDays
+        // Following the Mac's zone (no team) means re-reading it when the Mac's zone changes.
+        NotificationCenter.default.addObserver(forName: .NSSystemTimeZoneDidChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                if AppTimeZone.apply() { recountDays() }
+            }
+        }
         let teamsSocial = TeamsSocialStore(
             teams: teams,
             challengeAlertsEnabled: { notificationSettings.teamChallenges },

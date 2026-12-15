@@ -35,7 +35,7 @@ enum Formatters {
     /// The app's compact month/day, e.g. "Jun 21" / "21 giu" — in the app's language, no year. Shared so every short calendar
     /// date (reset deadlines, the Usage Trend axis) reads the same and changes in one place.
     static func monthDayLabel(_ date: Date, locale: Locale = AppLocale.current) -> String {
-        date.formatted(.dateTime.month(.abbreviated).day().locale(locale))
+        date.formatted(.dateTime.month(.abbreviated).day().locale(locale).inAppTimeZone())
     }
 
     /// The one mode-aware deadline phrase, shared by every "<verb> + when" label (reset countdowns,

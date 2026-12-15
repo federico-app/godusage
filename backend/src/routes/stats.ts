@@ -19,13 +19,13 @@ const EXTRA_RANGES = ["today", "mtd"] as const;
  */
 export const getTeamStats: Handler = async ({ request, env, url, params, deps }) => {
   const user = await requireUser(request, env.db);
-  const team = await env.db.first<{ id: string; name: string }>(
-    `SELECT t.id, t.name FROM teams t JOIN team_members m ON m.team_id = t.id WHERE t.id = $1 AND m.user_id = $2`,
+  const team = await env.db.first<{ id: string; name: string; time_zone: string }>(
+    `SELECT t.id, t.name, t.time_zone FROM teams t JOIN team_members m ON m.team_id = t.id WHERE t.id = $1 AND m.user_id = $2`,
     [params.teamID!, user.id],
   );
   if (!team) throw notFound("Team not found.");
 
-  const query = parseStatsQuery(url, deps.now());
+  const query = parseStatsQuery(url, deps.now(), team.time_zone);
   const include = (url.searchParams.get("include") ?? "").split(",").filter((name) => name !== "");
   for (const name of include) {
     if (!(EXTRA_RANGES as readonly string[]).includes(name)) throw badRequest("include may list today and mtd.");
@@ -43,7 +43,7 @@ export const getTeamStats: Handler = async ({ request, env, url, params, deps })
   const extra: Record<string, TeamStats> = {};
   include.forEach((range, index) => (extra[range] = extras[index]!.value));
   return json({
-    team,
+    team: { id: team.id, name: team.name },
     stats: stats.value,
     computedAt: stats.computedAt,
     momentum: momentum.value,

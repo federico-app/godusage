@@ -9,7 +9,7 @@ extension WidgetData {
         }
         let countdown = Formatters.resetRelativeLabel(until: resetsAt, now: now)
             ?? String(localized: "Resets soon", comment: "A usage limit resets within minutes")
-        let date = resetsAt.formatted(.dateTime.month(.abbreviated).day().locale(AppLocale.current))
+        let date = resetsAt.formatted(.dateTime.month(.abbreviated).day().locale(AppLocale.current).inAppTimeZone())
         let time = TimeFormatSetting.current.shortTime(resetsAt)
         return String(
             localized: "\(countdown) · \(date) at \(time)",

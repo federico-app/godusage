@@ -196,12 +196,12 @@ struct TeamPlanWeeklyHistory: View {
 
     private static func weekday(_ day: String) -> String {
         guard let date = TeamsFormat.date(day) else { return day }
-        return date.formatted(.dateTime.weekday(.abbreviated).locale(AppLocale.current))
+        return date.formatted(.dateTime.weekday(.abbreviated).locale(AppLocale.current).inAppTimeZone())
     }
 
     private static func shortDate(_ day: String) -> String {
         guard let date = TeamsFormat.date(day) else { return day }
-        return date.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current))
+        return date.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current).inAppTimeZone())
     }
 
 }

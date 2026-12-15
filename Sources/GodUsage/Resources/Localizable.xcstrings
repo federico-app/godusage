@@ -10649,6 +10649,16 @@
         }
       }
     },
+    "The team's days start at midnight in this zone for every member, wherever they are, with daylight saving time followed automatically." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "I giorni del team iniziano a mezzanotte in questo fuso per ogni membro, ovunque si trovi, e l'ora legale è seguita in automatico."
+          }
+        }
+      }
+    },
     "The team's most used models. Each provider's models share its color in different shades." : {
       "localizations" : {
         "it" : {
@@ -10747,6 +10757,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Questo Mac"
+          }
+        }
+      }
+    },
+    "This Mac counts days in %@, the zone of the team you joined first, so this team sees your days shifted." : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Questo Mac conta i giorni in %@, il fuso del primo team in cui sei entrato, quindi questo team vede i tuoi giorni sfasati."
           }
         }
       }
@@ -11000,6 +11020,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Formato ora"
+          }
+        }
+      }
+    },
+    "Time Zone" : {
+      "localizations" : {
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fuso orario"
           }
         }
       }

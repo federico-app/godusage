@@ -41,10 +41,10 @@ export const invitePage: Handler = async ({ env, params }) => {
 
 /** GET /t/:token — read-only leaderboard, available only while the owner shares it. */
 export const publicBoardPage: Handler = async ({ env, url, params, deps }) => {
-  const team = await env.db.first<{ id: string; name: string }>("SELECT id, name FROM teams WHERE public_token = $1", [params.token!]);
+  const team = await env.db.first<{ id: string; name: string; time_zone: string }>("SELECT id, name, time_zone FROM teams WHERE public_token = $1", [params.token!]);
   if (!team) return page("Not Found", `<h1>Not Found</h1><p>This leaderboard is not shared anymore.</p>`, 404);
 
-  const query = parseStatsQuery(url, deps.now());
+  const query = parseStatsQuery(url, deps.now(), team.time_zone);
   const now = deps.now();
   const [stats, extras] = await Promise.all([cachedTeamStats(env, now, team.id, query), boardExtras(env, now, team.id, query)]);
   return page(`${team.name} Leaderboard`, renderBoard(team.name, stats.value, url, extras, now));

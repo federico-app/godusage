@@ -248,12 +248,12 @@ struct TeamPlanWeeksCompareView: View {
     }
 
     private static func range(_ week: TeamPlanHistory.Week) -> String {
-        let from = TeamsFormat.date(week.from)?.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current)) ?? week.from
-        let to = TeamsFormat.date(week.to)?.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current)) ?? week.to
+        let from = TeamsFormat.date(week.from)?.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current).inAppTimeZone()) ?? week.from
+        let to = TeamsFormat.date(week.to)?.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current).inAppTimeZone()) ?? week.to
         return week.open ? String(localized: "\(from) – \(to) (this week)") : "\(from) – \(to)"
     }
 
     private static func weekday(_ day: String) -> String {
-        TeamsFormat.date(day)?.formatted(.dateTime.weekday(.abbreviated).locale(AppLocale.current)) ?? day
+        TeamsFormat.date(day)?.formatted(.dateTime.weekday(.abbreviated).locale(AppLocale.current).inAppTimeZone()) ?? day
     }
 }
