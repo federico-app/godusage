@@ -34,7 +34,7 @@ enum TeamEvents {
     /// The ISO calendar the weekly recap uses (weeks start on Monday).
     static var isoCalendar: Calendar {
         var calendar = Calendar(identifier: .iso8601)
-        calendar.timeZone = .current
+        calendar.timeZone = AppTimeZone.zone
         return calendar
     }
 

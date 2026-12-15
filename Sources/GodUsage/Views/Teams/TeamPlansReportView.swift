@@ -205,7 +205,7 @@ struct TeamPlansReportView: View {
             return String(localized: "renews after \(cycle.to)", comment: "A plan's billing cycle renews after <day>")
         }
         let left = cycle.daysLeft + 1
-        let date = next.formatted(.dateTime.month(.abbreviated).day().locale(AppLocale.current))
+        let date = next.formatted(.dateTime.month(.abbreviated).day().locale(AppLocale.current).inAppTimeZone())
         let daysLeft = String(localized: "\(left) days left")
         return String(localized: "renews \(date) · \(daysLeft)", comment: "A plan's billing cycle renews on <date> · <N days left>")
     }

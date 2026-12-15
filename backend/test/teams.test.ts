@@ -14,7 +14,9 @@ describe("teams", () => {
     expect(team.members).toEqual([expect.objectContaining({ id: owner.userID, displayName: "Ada", role: "owner" })]);
 
     const list = await api("GET", "/v1/teams", { token: owner.token });
-    expect(list.body.teams).toEqual([{ id: team.id, name: "Night Owls", role: "owner", memberCount: 1 }]);
+    expect(list.body.teams).toEqual([
+      { id: team.id, name: "Night Owls", role: "owner", memberCount: 1, timeZone: "Europe/Rome", joinedAt: team.createdAt },
+    ]);
   });
 
   it("validates the team name", async () => {

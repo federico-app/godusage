@@ -29,8 +29,8 @@ export const memberBoardPage: Handler = async ({ request, env, url, params, deps
     );
   }
 
-  const team = await env.db.first<{ id: string; name: string }>(
-    `SELECT t.id, t.name FROM teams t JOIN team_members m ON m.team_id = t.id WHERE t.id = $1 AND m.user_id = $2`,
+  const team = await env.db.first<{ id: string; name: string; time_zone: string }>(
+    `SELECT t.id, t.name, t.time_zone FROM teams t JOIN team_members m ON m.team_id = t.id WHERE t.id = $1 AND m.user_id = $2`,
     [teamID, user.id],
   );
   const account = `<div class="account"><span class="muted">Signed in as ${escapeHTML(user.displayName)}</span>
@@ -43,7 +43,7 @@ export const memberBoardPage: Handler = async ({ request, env, url, params, deps
     );
   }
 
-  const query = parseStatsQuery(url, deps.now());
+  const query = parseStatsQuery(url, deps.now(), team.time_zone);
   const now = deps.now();
   const [stats, extras] = await Promise.all([cachedTeamStats(env, now, team.id, query), boardExtras(env, now, team.id, query)]);
   return page(`${team.name} Leaderboard`, account + renderBoard(team.name, stats.value, url, extras, now));

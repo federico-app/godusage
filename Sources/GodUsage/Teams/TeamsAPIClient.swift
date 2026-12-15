@@ -30,7 +30,7 @@ protocol TeamsAPI: Sendable {
     func teams(token: String) async throws -> [TeamSummary]
     func team(token: String, id: String) async throws -> TeamDetail
     func createTeam(token: String, name: String) async throws -> TeamDetail
-    func updateTeam(token: String, id: String, name: String?, publicBoard: Bool?) async throws -> TeamDetail
+    func updateTeam(token: String, id: String, name: String?, publicBoard: Bool?, timeZone: String?) async throws -> TeamDetail
     func deleteTeam(token: String, id: String) async throws
     func rotateInvite(token: String, teamID: String) async throws -> TeamDetail
     func removeMember(token: String, teamID: String, userID: String) async throws
@@ -151,10 +151,10 @@ struct TeamsAPIClient: TeamsAPI {
         return response.team
     }
 
-    func updateTeam(token: String, id: String, name: String?, publicBoard: Bool?) async throws -> TeamDetail {
-        struct Body: Encodable { var name: String?; var publicBoard: Bool? }
+    func updateTeam(token: String, id: String, name: String?, publicBoard: Bool?, timeZone: String?) async throws -> TeamDetail {
+        struct Body: Encodable { var name: String?; var publicBoard: Bool?; var timeZone: String? }
         let response: TeamEnvelope = try await send(
-            "PATCH", "/v1/teams/\(escaped(id))", token: token, body: Body(name: name, publicBoard: publicBoard)
+            "PATCH", "/v1/teams/\(escaped(id))", token: token, body: Body(name: name, publicBoard: publicBoard, timeZone: timeZone)
         )
         return response.team
     }
@@ -244,7 +244,7 @@ struct TeamsAPIClient: TeamsAPI {
     }
 
     /// Live Pace needs your time zone: today runs midnight to midnight in it.
-    private var timeZoneQuery: String { "&tz=\(escaped(TimeZone.current.identifier))" }
+    private var timeZoneQuery: String { "&tz=\(escaped(AppTimeZone.zone.identifier))" }
 
     func plans(token: String, teamID: String, today: String) async throws -> TeamPlansReport {
         try await send("GET", "/v1/teams/\(escaped(teamID))/plans?today=\(escaped(today))\(timeZoneQuery)", token: token)

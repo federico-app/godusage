@@ -376,7 +376,7 @@ enum LivePaceFormat {
     }
 
     static func weekday(_ date: Date, locale: Locale = AppLocale.current) -> String {
-        date.formatted(.dateTime.weekday(.abbreviated).locale(locale))
+        date.formatted(.dateTime.weekday(.abbreviated).locale(locale).inAppTimeZone())
     }
 
     /// A day's label in the week's strip: "Today" / "Oggi", else its weekday.

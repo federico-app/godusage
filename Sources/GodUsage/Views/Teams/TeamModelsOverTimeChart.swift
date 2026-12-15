@@ -149,9 +149,9 @@ struct TeamModelsOverTimeChart: View {
                 AxisMarks(values: .automatic(desiredCount: 6)) { _ in
                     AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
                     if bucket == .month {
-                        AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits))
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).year(.twoDigits).inAppTimeZone())
                     } else {
-                        AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                        AxisValueLabel(format: .dateTime.day().month(.abbreviated).inAppTimeZone())
                     }
                 }
             }
@@ -177,9 +177,9 @@ struct TeamModelsOverTimeChart: View {
 
     private func label(_ start: Date) -> String {
         switch bucket {
-        case .day: start.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current))
-        case .week: String(localized: "Week of \(start.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current)))")
-        case .month: start.formatted(.dateTime.month(.wide).year().locale(AppLocale.current))
+        case .day: start.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current).inAppTimeZone())
+        case .week: String(localized: "Week of \(start.formatted(.dateTime.day().month(.abbreviated).locale(AppLocale.current).inAppTimeZone()))")
+        case .month: start.formatted(.dateTime.month(.wide).year().locale(AppLocale.current).inAppTimeZone())
         }
     }
 
