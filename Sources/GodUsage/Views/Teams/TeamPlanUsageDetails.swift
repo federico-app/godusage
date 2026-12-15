@@ -123,7 +123,7 @@ private struct PlanDailyColumn: View {
     private func label(_ day: TeamPlanDaily.Day) -> String {
         if day.day == today { return String(localized: "Today") }
         guard let date = TeamsFormat.date(day.day) else { return day.day }
-        return date.formatted(.dateTime.weekday(.abbreviated).day().locale(AppLocale.current))
+        return date.formatted(.dateTime.weekday(.abbreviated).day().locale(AppLocale.current).inAppTimeZone())
     }
 
     /// Where the pace leads: when an account runs out of its week, or how much of it goes unused.

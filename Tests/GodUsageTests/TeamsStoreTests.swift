@@ -42,6 +42,25 @@ final class TeamsStoreTests: XCTestCase {
         XCTAssertNil(store.errorMessage)
     }
 
+    func testTheAppsDaysFollowTheFirstJoinedTeamUntilSignOut() async {
+        defer { NSTimeZone.default = NSTimeZone.system }
+        api.teamsResult = [
+            TeamSummary(id: "t2", name: "Later", role: .member, memberCount: 2, timeZone: "America/New_York", joinedAt: "2026-11-01T00:00:00.000Z"),
+            TeamSummary(id: "t1", name: "Crew", role: .member, memberCount: 3, timeZone: "Pacific/Kiritimati", joinedAt: "2026-10-01T00:00:00.000Z"),
+        ]
+        let store = makeStore()
+        var recounts = 0
+        store.onTimeZoneChange = { recounts += 1 }
+        await store.signIn()
+
+        XCTAssertEqual(AppTimeZone.zone.identifier, "Pacific/Kiritimati")
+        XCTAssertEqual(recounts, 1)
+
+        await store.signOut()
+        XCTAssertEqual(AppTimeZone.zone.identifier, NSTimeZone.system.identifier)
+        XCTAssertEqual(recounts, 2)
+    }
+
     func testExportReturnsTheServerDocumentOrShowsTheError() async {
         sessions.saved = TeamsSession(token: "s", user: TeamsUser(id: "u1", displayName: "Fede"))
         let store = makeStore()
@@ -428,7 +447,7 @@ final class FakeTeamsAPI: TeamsAPI, @unchecked Sendable {
     func teams(token: String) async throws -> [TeamSummary] { teamsResult }
     func team(token: String, id: String) async throws -> TeamDetail { crew }
     func createTeam(token: String, name: String) async throws -> TeamDetail { crew }
-    func updateTeam(token: String, id: String, name: String?, publicBoard: Bool?) async throws -> TeamDetail { crew }
+    func updateTeam(token: String, id: String, name: String?, publicBoard: Bool?, timeZone: String?) async throws -> TeamDetail { crew }
     func deleteTeam(token: String, id: String) async throws { log.append("deleteTeam \(id)") }
     func rotateInvite(token: String, teamID: String) async throws -> TeamDetail { crew }
 

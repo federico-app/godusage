@@ -66,6 +66,16 @@ async function loadPlans(db: Queryable, teamID: string): Promise<PlanRow[]> {
   }));
 }
 
+/**
+ * The zone Live Pace runs in: the team's (see teams.ts). Apps from before Live Pace send no `tz`
+ * and get no pace, as before.
+ */
+async function paceTimeZone(db: Queryable, teamID: string, url: URL): Promise<string | null> {
+  if (parseTimeZone(url.searchParams.get("tz")) === null) return null;
+  const row = await db.first<{ time_zone: string }>("SELECT time_zone FROM teams WHERE id = $1", [teamID]);
+  return row?.time_zone ?? null;
+}
+
 async function loadWorkingDays(db: Queryable, teamID: string): Promise<WorkingDays> {
   const row = await db.first<{ working_days: string }>("SELECT working_days FROM teams WHERE id = $1", [teamID]);
   return storedWorkingDays(row?.working_days ?? null);
@@ -211,7 +221,7 @@ function cachedReport(env: Pick<Env, "db" | "cache">, now: Date, teamID: string,
 export const getPlans: Handler = async ({ request, env, url, params, deps }) => {
   const user = await requireUser(request, env.db);
   const viewer = await membership(env.db, params.teamID!, user.id);
-  const result = await cachedReport(env, deps.now(), params.teamID!, viewerToday(url, deps.now()), parseTimeZone(url.searchParams.get("tz")));
+  const result = await cachedReport(env, deps.now(), params.teamID!, viewerToday(url, deps.now()), await paceTimeZone(env.db, params.teamID!, url));
   return json(forViewer(result.value, user.id, viewer));
 };
 
@@ -331,7 +341,7 @@ export const putPlans: Handler = async ({ request, env, url, params, deps }) => 
     }
   });
   await env.cache.forgetTeams([teamID], "plans|");
-  const fresh = await report(env.db, teamID, today, deps.now(), parseTimeZone(url.searchParams.get("tz")));
+  const fresh = await report(env.db, teamID, today, deps.now(), await paceTimeZone(env.db, teamID, url));
   return json(forViewer(fresh, user.id, viewer));
 };
 
@@ -372,7 +382,7 @@ export const putHiddenAccount: Handler = async ({ request, env, url, params, dep
     await tx.run("UPDATE team_plans SET hidden_accounts = $1 WHERE id = $2", [next.length === 0 ? null : JSON.stringify(next), params.planID!]);
   });
   await env.cache.forgetTeams([teamID], "plans|");
-  const fresh = await report(env.db, teamID, today, now, parseTimeZone(url.searchParams.get("tz")));
+  const fresh = await report(env.db, teamID, today, now, await paceTimeZone(env.db, teamID, url));
   return json(forViewer(fresh, user.id, viewer));
 };
 
@@ -391,7 +401,7 @@ export const putClaimDismissal: Handler = async ({ request, env, url, params, de
   const now = deps.now();
   await env.db.transaction((tx) => setClaimDismissal(tx, teamID, user.id, input, now));
   await env.cache.forgetTeams([teamID], "plans|");
-  const fresh = await report(env.db, teamID, viewerToday(url, now), now, parseTimeZone(url.searchParams.get("tz")));
+  const fresh = await report(env.db, teamID, viewerToday(url, now), now, await paceTimeZone(env.db, teamID, url));
   return json(forViewer(fresh, user.id, viewer));
 };
 

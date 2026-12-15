@@ -1,12 +1,15 @@
 import type { Handler, RouteContext } from "../context";
 import type { Database, Queryable } from "../db";
 import { badRequest, conflict, forbidden, json, noContent, notFound, nowISO, randomToken, readJSONObject, requireName } from "../http";
+import { parseTimeZone } from "../schedules";
 import { requireUser, type SessionUser } from "../session";
 import { forgetChampions } from "./social";
 
 export const TEAM_NAME_MAX = 60;
 export const MAX_MEMBERS_PER_TEAM = 50;
 export const MAX_TEAMS_PER_USER = 20;
+/** The time zone a new team's days run in, until an owner changes it. */
+export const DEFAULT_TEAM_TIME_ZONE = "Europe/Rome";
 
 interface TeamRow {
   id: string;
@@ -15,6 +18,7 @@ interface TeamRow {
   invite_code: string;
   public_token: string | null;
   created_at: string;
+  time_zone: string;
 }
 
 type Role = "owner" | "member";
@@ -30,7 +34,7 @@ export function publicBoardURL(origin: string, token: string): string {
 /** Loads a team the user belongs to. Non-members get 404 so team ids do not leak. */
 async function requireMembership(db: Queryable, teamID: string, user: SessionUser): Promise<{ team: TeamRow; role: Role }> {
   const row = await db.first<TeamRow & { role: Role }>(
-    `SELECT t.id, t.name, t.owner_id, t.invite_code, t.public_token, t.created_at, m.role FROM teams t JOIN team_members m ON m.team_id = t.id
+    `SELECT t.id, t.name, t.owner_id, t.invite_code, t.public_token, t.created_at, t.time_zone, m.role FROM teams t JOIN team_members m ON m.team_id = t.id
      WHERE t.id = $1 AND m.user_id = $2`,
     [teamID, user.id],
   );
@@ -79,6 +83,7 @@ async function teamDetail(context: RouteContext, team: TeamRow, role: Role) {
     name: team.name,
     role,
     createdAt: team.created_at,
+    timeZone: team.time_zone,
     inviteURL: inviteURL(origin, team.invite_code),
     webBoardURL: `${origin}/teams/${team.id}`,
     publicBoardURL: role === "owner" && team.public_token ? publicBoardURL(origin, team.public_token) : null,
@@ -100,15 +105,17 @@ async function assertCanJoinAnotherTeam(db: Queryable, userID: string): Promise<
 /** GET /v1/teams */
 export const listTeams: Handler = async ({ request, env }) => {
   const user = await requireUser(request, env.db);
-  const rows = await env.db.query<{ id: string; name: string; role: Role; member_count: number }>(
-    `SELECT t.id, t.name, m.role,
+  const rows = await env.db.query<{ id: string; name: string; role: Role; member_count: number; time_zone: string; joined_at: string }>(
+    `SELECT t.id, t.name, m.role, t.time_zone, m.joined_at,
        (SELECT COUNT(*) FROM team_members c WHERE c.team_id = t.id) AS member_count
      FROM teams t JOIN team_members m ON m.team_id = t.id
      WHERE m.user_id = $1 ORDER BY lower(t.name), t.id`,
     [user.id],
   );
   return json({
-    teams: rows.map((row) => ({ id: row.id, name: row.name, role: row.role, memberCount: row.member_count })),
+    teams: rows.map((row) => ({
+      id: row.id, name: row.name, role: row.role, memberCount: row.member_count, timeZone: row.time_zone, joinedAt: row.joined_at,
+    })),
   });
 };
 
@@ -127,14 +134,16 @@ export const createTeam: Handler = async (context) => {
     invite_code: randomToken(16),
     public_token: null,
     created_at: nowISO(),
+    time_zone: DEFAULT_TEAM_TIME_ZONE,
   };
   await env.db.transaction(async (tx) => {
-    await tx.run("INSERT INTO teams (id, name, owner_id, invite_code, public_token, created_at) VALUES ($1, $2, $3, $4, NULL, $5)", [
+    await tx.run("INSERT INTO teams (id, name, owner_id, invite_code, public_token, created_at, time_zone) VALUES ($1, $2, $3, $4, NULL, $5, $6)", [
       team.id,
       team.name,
       team.owner_id,
       team.invite_code,
       team.created_at,
+      team.time_zone,
     ]);
     await tx.run("INSERT INTO team_members (team_id, user_id, role, joined_at) VALUES ($1, $2, 'owner', $3)", [team.id, user.id, team.created_at]);
   });
@@ -148,7 +157,7 @@ export const getTeam: Handler = async (context) => {
   return json({ team: await teamDetail(context, team, role) });
 };
 
-/** PATCH /v1/teams/:teamID { name?, publicBoard? } — owner only. */
+/** PATCH /v1/teams/:teamID { name?, publicBoard?, timeZone? } — owner only. */
 export const updateTeam: Handler = async (context) => {
   const { request, env } = context;
   const user = await requireUser(request, env.db);
@@ -161,7 +170,15 @@ export const updateTeam: Handler = async (context) => {
     if (body.publicBoard && !team.public_token) team.public_token = randomToken(16);
     if (!body.publicBoard) team.public_token = null;
   }
-  await env.db.run("UPDATE teams SET name = $1, public_token = $2 WHERE id = $3", [team.name, team.public_token, team.id]);
+  const zoneChanged = body.timeZone !== undefined && body.timeZone !== team.time_zone;
+  if (body.timeZone !== undefined) {
+    const zone = parseTimeZone(body.timeZone);
+    if (zone === null) throw badRequest("timeZone must be an IANA time zone, such as Europe/Rome.");
+    team.time_zone = zone;
+  }
+  await env.db.run("UPDATE teams SET name = $1, public_token = $2, time_zone = $3 WHERE id = $4", [team.name, team.public_token, team.time_zone, team.id]);
+  // Every cached board and report was cut at the old zone's midnight.
+  if (zoneChanged) await env.cache.forgetTeams([team.id]);
   return json({ team: await teamDetail(context, team, "owner") });
 };
 

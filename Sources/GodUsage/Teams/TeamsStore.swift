@@ -33,6 +33,8 @@ final class TeamsStore {
     var excludedCards: [String: Set<String>] = [:]
     /// Run after each successful upload, after the team notifications (challenge results).
     @ObservationIgnored var afterUploadHooks: [@MainActor () async -> Void] = []
+    /// Run when the zone the app's days run in changes (see `AppTimeZone`), so the app recounts them.
+    @ObservationIgnored var onTimeZoneChange: (@MainActor () -> Void)?
 
     var sessionToken: String? { session?.token }
 
@@ -160,6 +162,7 @@ final class TeamsStore {
             let (loadedUser, loadedTeams) = try await (user, teams)
             setUser(loadedUser)
             self.teams = loadedTeams
+            syncTimeZone()
             details = details.filter { id, _ in loadedTeams.contains { $0.id == id } }
         }
         await loadPendingInvitePreview()
@@ -246,12 +249,18 @@ final class TeamsStore {
 
     func renameTeam(_ id: String, to name: String) async {
         guard let token = session?.token else { return }
-        await perform { store(try await api.updateTeam(token: token, id: id, name: name, publicBoard: nil)) }
+        await perform { store(try await api.updateTeam(token: token, id: id, name: name, publicBoard: nil, timeZone: nil)) }
     }
 
     func setPublicBoard(_ id: String, shared: Bool) async {
         guard let token = session?.token else { return }
-        await perform { store(try await api.updateTeam(token: token, id: id, name: nil, publicBoard: shared)) }
+        await perform { store(try await api.updateTeam(token: token, id: id, name: nil, publicBoard: shared, timeZone: nil)) }
+    }
+
+    /// Owner only. Every member's app moves its days to the new zone once it reloads the teams.
+    func setTimeZone(_ id: String, to identifier: String) async {
+        guard let token = session?.token else { return }
+        await perform { store(try await api.updateTeam(token: token, id: id, name: nil, publicBoard: nil, timeZone: identifier)) }
     }
 
     func rotateInvite(_ id: String) async {
@@ -541,16 +550,28 @@ final class TeamsStore {
     private func store(_ team: TeamDetail) {
         details[team.id] = team
         if let index = teams.firstIndex(where: { $0.id == team.id }) {
-            teams[index] = team.summary
+            var summary = team.summary(for: user?.id)
+            summary.joinedAt = summary.joinedAt ?? teams[index].joinedAt
+            teams[index] = summary
         } else {
-            teams.append(team.summary)
+            teams.append(team.summary(for: user?.id))
             teams.sort { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
         }
+        syncTimeZone()
     }
 
     private func forget(_ teamID: String) {
         details[teamID] = nil
         teams.removeAll { $0.id == teamID }
+        syncTimeZone()
+    }
+
+    /// Moves the app's days to the zone of the first-joined team (see `AppTimeZone`), and tells the
+    /// app when it changed so it recounts and re-shares them.
+    private func syncTimeZone() {
+        let identifier = session == nil ? nil : AppTimeZone.teamZoneIdentifier(for: teams)
+        guard AppTimeZone.adopt(identifier, defaults: defaults) else { return }
+        onTimeZoneChange?()
     }
 
     private func setUser(_ user: TeamsUser) {
@@ -576,6 +597,7 @@ final class TeamsStore {
         session = nil
         teams = []
         details = [:]
+        syncTimeZone()
         uploadForcePending = false
         lastUploadAt = nil
         lastUploaded = nil

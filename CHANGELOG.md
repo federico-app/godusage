@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.15.0
+
+### New Features
+- Each team has a time zone, Europe/Rome by default (summer and winter time follow on their own). Today, Yesterday, the weeks and months on its boards, Live Pace, and the day each member's Mac counts usage in now turn over at midnight there, wherever the Mac is: a member abroad no longer resets the team's Today hours early. Owners change it from the team's page in Settings → Teams; a Mac counts its days in the zone of the team it joined first ([#181](https://github.com/federico-app/godusage/pull/181)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.14.0...v1.15.0](https://github.com/federico-app/godusage/compare/v1.14.0...v1.15.0)
+
+- [8697387](https://github.com/federico-app/godusage/commit/8697387f8f457e8411047fd7e222cb14d203fad6) feat(teams): days run in the team's time zone, Europe/Rome by default (#181) by @andreaAppload
+
 ## v1.14.0
 
 ### New Features

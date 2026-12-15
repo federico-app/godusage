@@ -3,6 +3,7 @@ import type { Cache } from "./cache";
 import type { Queryable } from "./db";
 import { cachedTeamResult, type Cached } from "./teamCache";
 import { teamUsage } from "./teamUsage";
+import { localDay } from "./schedules";
 import { addDays, dayKey, isValidDay } from "./usagePayload";
 
 export type RangeName = "today" | "7d" | "30d" | "365d" | "mtd";
@@ -93,14 +94,15 @@ export interface TeamStats {
  * one day ahead of the UTC date (any real time zone) and up to 400 days back (last week's recap, a
  * past month or year). Anything else falls back to the UTC date.
  */
-export function parseStatsQuery(url: URL, now: Date): StatsQuery {
+/** `timeZone` is the team's: Today, when the request names no day, is the day it is there. */
+export function parseStatsQuery(url: URL, now: Date, timeZone = "UTC"): StatsQuery {
   const range = url.searchParams.get("range") ?? "7d";
   if (!RANGE_NAMES.has(range)) throw badRequest("range must be today, 7d, 30d, 365d, or mtd.");
   const sort = url.searchParams.get("sort") ?? "cost";
   if (sort !== "cost" && sort !== "tokens") throw badRequest("sort must be cost or tokens.");
 
   const utcToday = dayKey(now);
-  let today = utcToday;
+  let today = localDay(now.getTime(), timeZone);
   const requested = url.searchParams.get("today");
   if (requested !== null) {
     if (!isValidDay(requested)) throw badRequest("today must be a YYYY-MM-DD date.");

@@ -199,7 +199,7 @@ extension TeamPlanAccountsButton {
     /// before" once an owner marked it.
     static func claimLine(_ claim: TeamPlanBudget.ClaimedReset, locale: Locale = AppLocale.current) -> String {
         let when = GodUsageISO8601.date(from: claim.at).map { date in
-            let day = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale))
+            let day = date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).locale(locale).inAppTimeZone())
             return String(localized: "\(day) at \(LivePaceFormat.time(date))", comment: "A day and a time, e.g. Mon 1 Dec at 10:20")
         } ?? claim.at
         let before = ResetCapacityFormat.short(claim.percent, locale)

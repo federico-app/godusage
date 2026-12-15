@@ -18,7 +18,7 @@ enum LinkedDeviceFormat {
             let sameYear = calendar.component(.year, from: linked) == calendar.component(.year, from: now)
             let label = sameYear
                 ? Formatters.monthDayLabel(linked)
-                : linked.formatted(.dateTime.year().month(.abbreviated).day().locale(AppLocale.current))
+                : linked.formatted(.dateTime.year().month(.abbreviated).day().locale(AppLocale.current).inAppTimeZone())
             parts.append(String(localized: "Linked on \(label)", comment: "When a phone or iPad was linked; the argument is a short date, e.g. Nov 18"))
         }
         if let seen = device.lastSeenAt.flatMap(date) {

@@ -17,6 +17,10 @@ struct TeamSummary: Codable, Hashable, Sendable, Identifiable {
     var name: String
     var role: TeamRole
     var memberCount: Int
+    /// The IANA zone the team's days run in (see `AppTimeZone`). Nil from an older server.
+    var timeZone: String? = nil
+    /// When this account joined the team: the first-joined team's zone is the one the app's days run in.
+    var joinedAt: String? = nil
 }
 
 struct TeamMember: Codable, Hashable, Sendable, Identifiable {
@@ -42,10 +46,14 @@ struct TeamDetail: Codable, Hashable, Sendable, Identifiable {
     var webBoardURL: URL?
     /// Set only for the owner, and only while the read-only web leaderboard is shared.
     var publicBoardURL: URL?
+    /// The IANA zone the team's days run in. Nil from an older server.
+    var timeZone: String?
     var members: [TeamMember]
 
-    var summary: TeamSummary {
-        TeamSummary(id: id, name: name, role: role, memberCount: members.count)
+    /// The list entry for this team, as seen by `userID`: their join date orders the teams' zones.
+    func summary(for userID: String?) -> TeamSummary {
+        let joinedAt = members.first { $0.id == userID }?.joinedAt
+        return TeamSummary(id: id, name: name, role: role, memberCount: members.count, timeZone: timeZone, joinedAt: joinedAt)
     }
 }
 

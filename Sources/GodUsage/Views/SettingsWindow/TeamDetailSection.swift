@@ -150,6 +150,10 @@ struct TeamDetailSection: View {
             SettingsCaption("Opens in a browser. Only members can see it, after signing in with Apple.")
         }
 
+        if let zone = detail.timeZone {
+            timeZone(zone, of: detail)
+        }
+
         if isOwner {
             SettingsRow("Public Leaderboard") {
                 if let url = detail.publicBoardURL { copyButton(url) }
@@ -176,6 +180,27 @@ struct TeamDetailSection: View {
         } else if let me = detail.members.first(where: { $0.id == teams.user?.id }), !me.counts {
             SettingsRow("Viewer") { EmptyView() }
             SettingsCaption("An owner made you a viewer: you see the team, but your usage and accounts don't count in it.")
+        }
+    }
+
+    /// The zone the team's days run in: owners pick it, members see it.
+    @ViewBuilder
+    private func timeZone(_ zone: String, of detail: TeamDetail) -> some View {
+        SettingsRow("Time Zone") {
+            if isOwner {
+                SettingsMenuPicker(
+                    Binding(get: { zone }, set: { picked in Task { await teams.setTimeZone(detail.id, to: picked) } }),
+                    options: AppTimeZone.choices,
+                    label: { $0 }
+                )
+                .disabled(teams.isBusy)
+            } else {
+                Text(zone).foregroundStyle(.secondary)
+            }
+        }
+        SettingsCaption("The team's days start at midnight in this zone for every member, wherever they are, with daylight saving time followed automatically.")
+        if AppTimeZone.teamsDisagree(teams.teams), zone != AppTimeZone.zone.identifier {
+            SettingsInlineNotice("This Mac counts days in \(AppTimeZone.zone.identifier), the zone of the team you joined first, so this team sees your days shifted.")
         }
     }
 

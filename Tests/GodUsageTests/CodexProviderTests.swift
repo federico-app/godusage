@@ -170,6 +170,18 @@ final class CodexAuthStoreTests: XCTestCase {
 }
 
 final class CodexUsageMapperTests: XCTestCase {
+    /// The spend tiles' Today and Yesterday follow the app's time zone; these dates are written for
+    /// Rome, so pin it instead of reading whatever zone the Mac (or the CI runner) is in.
+    override func setUp() {
+        super.setUp()
+        NSTimeZone.default = TimeZone(identifier: "Europe/Rome")!
+    }
+
+    override func tearDown() {
+        NSTimeZone.default = NSTimeZone.system
+        super.tearDown()
+    }
+
     func testFreshSessionWindowPreservesReportedOnePercent() throws {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let body = Data("""
@@ -742,6 +754,18 @@ final class CodexUsageMapperTests: XCTestCase {
 
 @MainActor
 final class CodexProviderTests: XCTestCase {
+    /// The spend tiles' Today and Yesterday follow the app's time zone; these dates are written for
+    /// Rome, so pin it instead of reading whatever zone the Mac (or the CI runner) is in.
+    override func setUp() {
+        super.setUp()
+        NSTimeZone.default = TimeZone(identifier: "Europe/Rome")!
+    }
+
+    override func tearDown() {
+        NSTimeZone.default = NSTimeZone.system
+        super.tearDown()
+    }
+
     func testNoUsageDataBadgeIsDroppedWhenLocalLogsHaveSpend() async throws {
         let now = GodUsageISO8601.date(from: "2026-02-20T16:00:00.000Z")!
         // The live usage API returns nothing mappable (empty body -> no metric lines)...

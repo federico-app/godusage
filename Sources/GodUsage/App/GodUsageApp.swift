@@ -62,6 +62,8 @@ public final class AppDelegate: NSObject, NSApplicationDelegate {
         // preferredColorScheme, so the override is applied at the AppKit level once at launch;
         // the Theme picker on the Settings screen re-applies it on change.
         AppearanceSetting.applyCurrent()
+        // The team's time zone (or the Mac's) before anything counts days, so they start right.
+        AppTimeZone.apply()
         launchTask = Task { [weak self] in
             guard let self else { return }
             let container = await AppContainer(shouldSeedFirstRun: shouldSeedFirstRun)

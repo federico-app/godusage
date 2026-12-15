@@ -241,7 +241,7 @@ struct TeamsCharts: View {
             .chartXAxis {
                 AxisMarks(values: .stride(by: .day, count: stats.daily.count > 10 ? 5 : 1)) { _ in
                     AxisGridLine().foregroundStyle(.secondary.opacity(0.15))
-                    AxisValueLabel(format: .dateTime.day().month(.abbreviated))
+                    AxisValueLabel(format: .dateTime.day().month(.abbreviated).inAppTimeZone())
                 }
             }
             .chartYAxis { valueAxis }
@@ -384,7 +384,7 @@ enum TeamsFormat {
     }
 
     static func dayLabel(_ dayKey: String) -> String {
-        date(dayKey)?.formatted(.dateTime.month(.abbreviated).day().locale(AppLocale.current)) ?? dayKey
+        date(dayKey)?.formatted(.dateTime.month(.abbreviated).day().locale(AppLocale.current).inAppTimeZone()) ?? dayKey
     }
 }
 
