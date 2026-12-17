@@ -26,18 +26,19 @@ struct MenuBarPalette {
     static let template = MenuBarPalette(
         primary: .black, warning: .black, positive: .black, chipText: .white, accent: .black
     )
-    /// The system orange per appearance; the light green is a shade darker than the system one so
-    /// "▲1" stays legible on a light menu bar.
+    /// A muted orange per appearance (less saturated than the system orange, which glared next to
+    /// the monochrome menu bar); the light green is a shade darker than the system one so "▲1" stays
+    /// legible on a light menu bar.
     static let light = MenuBarPalette(
         primary: .black,
-        warning: Color(red: 1, green: 149 / 255, blue: 0),
+        warning: Color(red: 201 / 255, green: 122 / 255, blue: 46 / 255),
         positive: Color(red: 40 / 255, green: 167 / 255, blue: 69 / 255),
         chipText: Color(red: 29 / 255, green: 29 / 255, blue: 31 / 255),
         accent: Color(red: 0, green: 122 / 255, blue: 1)
     )
     static let dark = MenuBarPalette(
         primary: .white,
-        warning: Color(red: 1, green: 159 / 255, blue: 10 / 255),
+        warning: Color(red: 232 / 255, green: 160 / 255, blue: 90 / 255),
         positive: Color(red: 48 / 255, green: 209 / 255, blue: 88 / 255),
         chipText: Color(red: 29 / 255, green: 29 / 255, blue: 31 / 255),
         accent: Color(red: 10 / 255, green: 132 / 255, blue: 1)
