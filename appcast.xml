@@ -3,6 +3,14 @@
     <channel>
         <title>GodUsage</title>
         <item>
+            <title>1.15.1</title>
+            <pubDate>Thu, 17 Dec 2026 22:48:13 +0800</pubDate>
+            <sparkle:version>870</sparkle:version>
+            <sparkle:shortVersionString>1.15.1</sparkle:shortVersionString>
+            <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+            <enclosure url="https://github.com/federico-app/godusage/releases/download/v1.15.1/GodUsage-1.15.1.dmg" length="31338270" type="application/octet-stream" sparkle:edSignature="kVKayriH7zhLF7nFy+DRo6J5eQ+zWUa1LGn/X3jIl0kok8qfFNbp18MmhXKxYdMUX5Bsoab4g8W6/a6DdyLBAg=="/>
+        </item>
+        <item>
             <title>1.15.0</title>
             <pubDate>Wed, 16 Dec 2026 01:09:11 +0800</pubDate>
             <sparkle:version>869</sparkle:version>
