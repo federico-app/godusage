@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.15.1
+
+### Bug Fixes
+- The menu bar's warning orange is softer: a muted orange on light and dark menu bars instead of the bright system orange, so warning values, bars and badges no longer glare next to the plain menu-bar text ([#183](https://github.com/federico-app/godusage/pull/183)) by @andreaAppload
+
+---
+
+### Changelog
+**Full Changelog**: [v1.15.0...v1.15.1](https://github.com/federico-app/godusage/compare/v1.15.0...v1.15.1)
+
+- [b03833d](https://github.com/federico-app/godusage/commit/b03833d909c957f80a3940f63e1500ce6882e2d5) fix(menu-bar): soften the warning orange in the strip (#183) by @andreaAppload
+
 ## v1.15.0
 
 ### New Features
