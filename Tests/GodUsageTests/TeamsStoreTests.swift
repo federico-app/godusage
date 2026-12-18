@@ -315,6 +315,33 @@ final class TeamsStoreTests: XCTestCase {
         XCTAssertEqual(store.menuBarStanding?.spendUSD, 5)
     }
 
+    /// `GET /v1/team` serves the standing with the menu bar setting off, and asking for it keeps
+    /// today's board loading for a while.
+    func testLocalAPIGetsTheStandingWithTheSettingOff() async {
+        let defaults = UserDefaults(suiteName: "TeamsStoreTests-\(UUID().uuidString)")!
+        let clock = SyncClock(Date(timeIntervalSince1970: 1_791_200_000))
+        sessions.saved = TeamsSession(token: "s", user: TeamsUser(id: "u1", displayName: "Fede"))
+        api.teamsResult = [TeamSummary(id: "t1", name: "Crew", role: .member, memberCount: 2)]
+        api.statsResult = board([("ada", "Ada", 1, 9), ("u1", "Fede", 2, 5)])
+        let store = TeamsStore(
+            api: api, sessionStore: sessions, signInProvider: signIn, historySources: { [] }, deviceID: { "device-0001" },
+            deviceName: "Mac", now: { clock.now }, uploadDebounce: .zero, defaults: defaults
+        )
+        await store.refresh()
+        XCTAssertFalse(store.wantsTodayStanding)
+        XCTAssertTrue(store.noteLocalAPIStandingRequest(), "first request: load now")
+        XCTAssertFalse(store.noteLocalAPIStandingRequest(), "already kept fresh")
+        XCTAssertTrue(store.wantsTodayStanding)
+        await store.loadTodayStanding()
+
+        XCTAssertNil(store.menuBarStanding)
+        XCTAssertEqual(store.todayStanding?.rank, 2)
+        XCTAssertEqual(store.todayStanding?.spendUSD, 5)
+
+        clock.set(clock.now + TeamsStore.localAPIStandingInterest + 1)
+        XCTAssertFalse(store.wantsTodayStanding, "no request lately")
+    }
+
     func testShareText() {
         XCTAssertEqual(TeamsStore.shareText(5, of: 14), "36%")
         XCTAssertEqual(TeamsStore.shareText(14, of: 14), "100%")

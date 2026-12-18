@@ -36,6 +36,15 @@ Returns the latest snapshots for every provider the ID names (same matching as `
 
 > **Breaking change:** this route used to return a single JSON object and `204` when the provider had no snapshot. It now always returns an array, so the shape is the same whether an ID names one provider or a whole family.
 
+### `GET /v1/team`
+
+Returns the menu bar's team segment as data, for the team the popover and the menu bar show: your rank, how it moved since yesterday, your spend today, and your Live Pace on the team plans that cover you. It works whether **Show Rank in Menu Bar** is on or off. See [Team response shape](#team-response-shape).
+
+- **200 OK**: the team envelope. `standing`, `pace`, and `menuBar` are `null` while there's nothing to show yet.
+- **404 Not Found**: `team_not_found` when you're signed out of Teams or in no team.
+
+With **Show Rank in Menu Bar** off, the first request in a while loads today's board and the plans, so it can answer with `standing: null` or older numbers. After that the data reloads after each usage upload (at least every 15 minutes) for 30 minutes after the last request.
+
 ### Everything else
 
 Methods other than `GET` and `OPTIONS` return **405**. Unknown routes return **404**. When the server is already handling its maximum of 16 concurrent connections, requests get **503**. Back off and retry.
@@ -152,13 +161,49 @@ This API does not include the model breakdown that appears when you hover a spen
 
 In both shapes, `displayName` is the card's current name, including any rename. Match on `providerId` (or the envelope key), never on the name.
 
+## Team response shape
+
+```jsonc
+{
+  "schema": "godusage.team.v1",
+  "generatedAt": "2026-12-18T10:30:00.000Z",
+  "team": { "id": "t_123", "name": "AppLoad" },
+  "standing": {
+    "rank": 1,
+    "rankChange": 1,                         // null without yesterday's board
+    "spendUSD": 213.4,
+    "syncedAt": "2026-12-18T10:20:00.000Z",  // null when unknown
+    "stale": false
+  },
+  "pace": {
+    "teamId": "t_123",
+    "plan": "Claude Max 20x",
+    "state": "ahead",
+    "aheadSeconds": 1380,
+    "usedPercent": 12.4,
+    "budgetPercent": 20,
+    "tone": "hot",
+    "text": "+23m"
+  },
+  "menuBar": { "top": "#1▲1 · $213", "bottom": "+23m" }
+}
+```
+
+Every key is always present. Missing values are `null`, not left out.
+
+- `standing` is `null` until today's board for the team is loaded. `rankChange` is places gained since yesterday (negative when lost). `stale` is `true` when your usage last reached the server more than an hour ago.
+- `pace` is the most urgent of your plans' Live Pace, the one the menu bar shows. It is `null` outside the working day or without pace data. `state` is `overBudget`, `atBudget`, `warmingUp`, `ahead`, `onPace`, or `behind`. `aheadSeconds` is how far today's use is ahead of pace in working time (negative when behind, `null` without a budget). `usedPercent` and `budgetPercent` are today's use and budget as a share of the weekly limit. `tone` is the figure's color in the app: `hot` (orange), `cool` (green), or `neutral`. `text` is the pace figure the menu bar shows (**+23m**, **−1h 40m**, **On pace**, **Used up**, **+6.3%** over budget).
+- `menuBar` holds the segment's two lines exactly as the strip draws them, without colors. `bottom` reads **Upd 2h** when `standing.stale` is `true`, else the pace figure, and is `null` when the strip shows the top line alone. `menuBar` is `null` when `standing` is.
+
+Texts follow the app's language (English or Italian). Read the numbers, not the texts, if you need to compare values.
+
 ## Errors
 
 ```json
 { "error": "provider_not_found" }
 ```
 
-Codes: `provider_not_found`, `not_found`, `method_not_allowed`, `server_busy`.
+Codes: `provider_not_found`, `team_not_found`, `not_found`, `method_not_allowed`, `server_busy`.
 
 ## CORS and privacy
 

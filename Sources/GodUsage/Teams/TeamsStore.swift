@@ -80,7 +80,10 @@ final class TeamsStore {
     @ObservationIgnored let historySources: @MainActor () -> [TeamHistorySource]
     @ObservationIgnored private let deviceID: @MainActor () -> String?
     @ObservationIgnored private let deviceName: String
-    @ObservationIgnored private let now: @Sendable () -> Date
+    @ObservationIgnored let now: @Sendable () -> Date
+    /// When `GET /v1/team` last asked for the standing (see `wantsTodayStanding`).
+    @ObservationIgnored var localAPIStandingAskedAt: Date?
+    static let localAPIStandingInterest: TimeInterval = 30 * 60
     @ObservationIgnored private let uploadDebounce: Duration
     @ObservationIgnored private let minimumUploadInterval: TimeInterval
     @ObservationIgnored private var uploadTask: Task<Void, Never>?
@@ -484,8 +487,8 @@ final class TeamsStore {
     private func runTeamEventsCheck() async {
         let settings = notificationSettings()
         guard let me = user?.id, !teams.isEmpty else { return }
-        if showRankInMenuBar, let teamID = selectedTeamID {
-            await loadStats(teamID: teamID, range: .today, sort: .cost)
+        if wantsTodayStanding {
+            await loadTodayStanding()
         }
         if settings.overtakes {
             await checkOvertakes(me: me)
