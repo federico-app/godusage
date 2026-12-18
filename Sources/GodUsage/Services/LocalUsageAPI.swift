@@ -20,6 +20,8 @@ enum LocalUsageAPI {
         var limitDescriptors: [String: [WidgetDescriptor]] = [:]
         var errors: [String: String] = [:]
         var generatedAt = Date()
+        /// The menu bar's team segment for `/v1/team`; nil when signed out or in no team.
+        var team: LocalTeamAPI.Status?
 
         /// Every known card the request token names — an exact card id, or a family id naming all of
         /// that family's cards. Pure string matching, deliberately: the answer never depends on which
@@ -97,9 +99,19 @@ enum LocalUsageAPI {
             let snapshots = providerIDs.compactMap { state.snapshots[$0] }
             return Response(status: 200, body: encode(snapshots.map(WireSnapshot.init)))
 
+        case (2, "v1", "team"):
+            guard method == "GET" else { return error(405, "method_not_allowed") }
+            guard let team = state.team else { return error(404, "team_not_found") }
+            return Response(status: 200, body: LocalTeamAPI.encode(team, now: state.generatedAt))
+
         default:
             return error(404, "not_found")
         }
+    }
+
+    /// Whether `path` is the team route, so the server can note the request (`TeamsStore.wantsTodayStanding`).
+    static func isTeamRoute(_ path: String) -> Bool {
+        path.split(separator: "?", maxSplits: 1).first.map { $0.split(separator: "/") == ["v1", "team"] } ?? false
     }
 
     static let busy = error(503, "server_busy")

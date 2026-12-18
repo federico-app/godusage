@@ -257,17 +257,28 @@ final class AppContainer {
 
         self.transparency = PopoverTransparencyStore()
         self.privacy = MenuBarPrivacyStore()
-        self.localAPI = LocalUsageServer(state: { [layout, enablement, dataStore, accounts] in
-            LocalUsageAPI.State(
+        self.localAPI = LocalUsageServer(state: { [layout, enablement, dataStore, accounts, teams, teamPlans] in
+            let now = Date()
+            return LocalUsageAPI.State(
                 enabledOrderedIDs: layout.orderedProviderIDs().filter { enablement.isEnabled($0) },
                 knownIDs: Set(registry.providers.map(\.id)),
                 snapshots: dataStore.snapshots,
                 limitDescriptors: registry.limitDescriptorsByProvider,
-                errors: dataStore.providerErrors
+                errors: dataStore.providerErrors,
+                generatedAt: now,
+                team: LocalTeamAPI.status(teams: teams, plans: teamPlans, now: now)
             )
             // API output is human-read too: resolve card titles at respond time so renames show,
             // exactly like every UI surface.
             .resolvingDisplayNames(accounts.resolvedDisplayNamesByCardID)
+        }, teamRequested: { [teams, teamPlans] in
+            // `GET /v1/team` works with the menu bar setting off: the first request in a while loads
+            // today's board and the plans now; after that they reload after each upload.
+            guard teams.noteLocalAPIStandingRequest() else { return }
+            Task { @MainActor in
+                await teams.loadTodayStanding()
+                await teamPlans.reloadForLivePace()
+            }
         })
         self.refreshTask = Self.startPeriodicRefresh(dataStore: dataStore, usageAdvice: usageAdvice)
         self.resetNotificationTask = ResetExpiryNotificationMonitor(

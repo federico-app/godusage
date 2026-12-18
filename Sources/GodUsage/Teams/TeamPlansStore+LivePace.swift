@@ -35,9 +35,9 @@ extension TeamPlansStore {
     }
 
     /// After an upload, reloads your teams' plans (at most once a minute) so Live Pace, its alerts and
-    /// the menu bar's team segment follow your use while the popover is closed.
+    /// the menu bar's team segment (and `GET /v1/team`) follow your use while the popover is closed.
     func reloadForLivePace(now: Date = Date()) async {
-        guard Self.livePaceShown || teams.showRankInMenuBar || paceAlertAllowed(.slowDown) || paceAlertAllowed(.roomToSpare)
+        guard Self.livePaceShown || teams.wantsTodayStanding || paceAlertAllowed(.slowDown) || paceAlertAllowed(.roomToSpare)
         else { return }
         if let lastPaceReload, now.timeIntervalSince(lastPaceReload) < Self.livePaceReloadInterval { return }
         lastPaceReload = now

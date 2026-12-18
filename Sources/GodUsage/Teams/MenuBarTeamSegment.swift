@@ -43,6 +43,11 @@ enum MenuBarTeamSegment {
     /// (not started, done, day off) have no pace to show. Ties keep the first plan, except that the
     /// further ahead of two plans ahead of pace wins.
     static func mostUrgent(_ paces: [LivePace]) -> LivePace? {
+        mostUrgentIndex(paces).map { paces[$0] }
+    }
+
+    /// Where `mostUrgent` sits in `paces`, so a caller can tell which plan it belongs to (the local API).
+    static func mostUrgentIndex(_ paces: [LivePace]) -> Int? {
         func priority(_ state: LivePace.State) -> Int? {
             switch state {
             case .overBudget: 0
@@ -51,18 +56,18 @@ enum MenuBarTeamSegment {
             case .notStarted, .dayDone, .dayOff: nil
             }
         }
-        var best: (live: LivePace, priority: Int)?
-        for live in paces {
+        var best: (index: Int, priority: Int)?
+        for (index, live) in paces.enumerated() {
             guard let rank = priority(live.state) else { continue }
             if let current = best {
                 if rank > current.priority { continue }
                 if rank == current.priority {
-                    guard rank == 1, (live.ahead ?? 0) > (current.live.ahead ?? 0) else { continue }
+                    guard rank == 1, (live.ahead ?? 0) > (paces[current.index].ahead ?? 0) else { continue }
                 }
             }
-            best = (live, rank)
+            best = (index, rank)
         }
-        return best?.live
+        return best?.index
     }
 
     /// "+6.3%" chip over today's budget, "Used up" at it (orange), "+41m" ahead (orange), "−2h 40m" under (green), "On pace".

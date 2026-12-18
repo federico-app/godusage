@@ -13,12 +13,18 @@ final class LocalUsageServer {
     private static let headLimit = 8192
 
     private let state: @MainActor () -> LocalUsageAPI.State
+    /// Called before answering `GET /v1/team`, so the app keeps the team standing fresh.
+    private let teamRequested: @MainActor () -> Void
     private let queue = DispatchQueue(label: "godusage.local-api")
     private var listener: NWListener?
     private var activeConnections = 0
 
-    init(state: @escaping @MainActor () -> LocalUsageAPI.State) {
+    init(
+        state: @escaping @MainActor () -> LocalUsageAPI.State,
+        teamRequested: @escaping @MainActor () -> Void = {}
+    ) {
         self.state = state
+        self.teamRequested = teamRequested
     }
 
     func start() {
@@ -90,6 +96,7 @@ final class LocalUsageServer {
         let (method, path) = Self.parseRequestLine(head)
         // Path is secret-free (the loopback API serves only normalized usage); Debug-only.
         AppLog.debug(.localAPI, "\(method) \(path)")
+        if method == "GET", LocalUsageAPI.isTeamRoute(path) { teamRequested() }
         return LocalUsageAPI.respond(method: method, path: path, state: state())
     }
 
